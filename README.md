@@ -47,6 +47,10 @@ capture buffer filling in roll mode. Same die in every panel — only the image
 loaded over the loader changes. Rebuild with `python3
 scripts/make_demo_animation.py`; its docstring gives the five dump commands.*
 
+A larger, silent version with title and end cards is
+[`docs/demo.mp4`](docs/demo.mp4) (1320 × 720, 38 s), rendered from the same dumps
+by `python3 scripts/make_demo_video.py`.
+
 ## Why a protocol CPU?
 
 Protocol emulation is a **timing** problem, not a peripheral checklist.
