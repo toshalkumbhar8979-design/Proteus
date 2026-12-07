@@ -12,10 +12,10 @@ the status column only with evidence; do not tick an item because it is planned.
 | Architecture documentation | `docs/architecture.md` | **done** |
 | Instruction-set documentation | `docs/isa.md` | **done** |
 | Assembler or toolchain | `tools/proteus_asm.py`, `tools/proteus_isa.py` | **done** |
-| Example programs | `programs/*.s` (14 images) | **done** |
+| Example programs | `programs/*.s` (17 images) | **done** |
 | Verification write-up | `docs/verification.md` | **done** |
 | UART demonstrated | `programs/uart_tx.s`, `uart_rx.s`; tests | **done (RTL)** |
-| SPI demonstrated | `programs/spi_master.s`, `spi_master_cpol1.s`, `spi_target.s`; tests | **done (RTL, master modes 0–3, target mode 0)** |
+| SPI demonstrated | `programs/spi_master*.s`, `spi_target*.s`; tests | **done (master and target modes 0–3)** |
 | I2C demonstrated | `programs/i2c_master.s`, `i2c_master_400k.s`, `i2c_target.s`; tests | **done (RTL, master and target 100/400 kHz)** |
 | Both controller and target roles | UART, SPI, I2C firmware and tests | **done** |
 | Other protocol beyond the headline three | PS/2 device transmitter and a JTAG master, each with a test | **done** |
@@ -23,7 +23,7 @@ the status column only with evidence; do not tick an item because it is planned.
 | GDS build | `.github/workflows/gds.yaml` | **last completed run passes** (run 43957356626, commit `18f08e0`, 8×4); 0 DRC, 0 LVS, antenna clean, `gds`/`precheck`/`gl_test`/`viewer` all green. The current RTL's run (47904837019) is in progress |
 | Tiny Tapeout precheck | `precheck` job in `gds.yaml` | **passes** |
 | Post-route timing | GDS action report | **32 MHz passes**: slow-corner setup +8.90 ns, 0 violating paths, hold positive |
-| Gate-level smoke test | `test/Makefile GATES=yes`, `gl_test` job | **23/23 pin-level pass** on the last hardened 8×4 netlist; the 3 white-box co-simulation tests are skipped by design. That netlist predates the 16-bit capture timestamp, the differential USB image, the 256-word memory and the capture trigger, so a new run is the authority for those; the current suite has 28 pin-level tests |
+| Gate-level smoke test | `test/Makefile GATES=yes`, `gl_test` job | **23/23 pin-level pass** on the last hardened 8×4 netlist; the 3 white-box co-simulation tests are skipped by design. That netlist predates the 16-bit capture timestamp, the differential USB image, the 256-word memory and the capture trigger, so a new run is the authority for those; the current suite has 29 pin-level tests |
 | Formal verification | `scripts/formal.sh`, `formal` CI job | **6 invariants proved** (BMC + induction), including the return stack |
 | FPGA check without hardware | `scripts/synth_fpga.sh` | **ECP5 map + PnR**: 1,611 LUT4, 544 FF, 65.9 MHz vs 32 MHz target |
 | AI-use disclosure | `docs/competition.md` | **done** |
@@ -73,7 +73,7 @@ to a human judge.
   (256-word program, 128-byte data, 16-entry stack, capture trigger); the
   hardened numbers are 469,393 µm² of placed cells in a 1,208,170 µm² core,
   from the signed-off 8×4 run, which predates those blocks.
-- The SPI target is mode 0 only.
+- The SPI target covers modes 0–3 as four firmware images; the controller uses two.
 - The 48 MHz build failed slow-corner setup. The declared clock is 32 MHz, and
   that build passed post-route timing with +8.90 ns of slow-corner slack.
 - No silicon exists. Timing, power, DRC, and LVS are signoff-tool results on the

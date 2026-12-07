@@ -382,7 +382,7 @@ Rates are for the 32\,MHz clock and are set by firmware, not by fixed dividers.
 UART transmit & \texttt{uart\_tx.s} & 76.8\,kbaud 8N1 & TX on \texttt{uo\_out[7]}\\
 UART receive & \texttt{uart\_rx.s} & 76.8\,kbaud 8N1 & samples \texttt{ui\_in[3]} mid-bit\\
 SPI controller & \texttt{spi\_master.s}, \texttt{\_cpol1.s} & firmware-paced & modes 0--3 via two images\\
-SPI target & \texttt{spi\_target.s} & firmware-paced & \textbf{mode 0 only}\\
+SPI target & \texttt{spi\_target*.s} & firmware-paced & modes 0--3, four images\\
 I2C controller & \texttt{i2c\_master.s}, \texttt{\_400k.s} & 100\,kHz / 386\,kHz & external pull-ups\\
 I2C target & \texttt{i2c\_target.s} & same two rates & address \texttt{0x28}\\
 PS/2 device & \texttt{ps2\_device.s} & 10.5\,kHz & \textbf{transmit only}\\
@@ -403,8 +403,9 @@ Logic analyser & \texttt{capture\_demo.s} & every clock & 32 entries, FIFO or ro
         and 2 max-cap reports, 293 max-fanout reports across corners, and one
         non-critical disconnected pin. None is a setup or hold violation; the
         flow error count is 0.
-  \item \textbf{SPI target is mode 0 only.} The controller covers modes 0--3
-        with two firmware images.
+  \item \textbf{SPI target modes 0--3 are four firmware images.} There is no
+        hardware SPI block; CPOL and CPHA are image choices, not runtime
+        configuration.
   \item \textbf{PS/2 is transmit-only.} A keyboard or host receiver is not
         implemented.
   \item \textbf{JTAG is a master that reads IDCODE} without an IR scan, valid
@@ -457,7 +458,7 @@ MIT-licensed.
 \textbf{Revision} & \textbf{Date} & \textbf{Basis}\\
 \midrule
 1.0 & 2026-11-17 & First datasheet; 8 \(\times\) 4 signoff from run \texttt{43957356626}, commit \texttt{18f08e0}\\
-1.1 & 2026-12-07 & 256 \(\times\) 16 program, 128 \(\times\) 8 data, 16-entry stack, capture trigger; area 542,450\,\umsq\\
+1.1 & 2026-12-07 & 256 \(\times\) 16 program, 128 \(\times\) 8 data, 16-entry stack, capture trigger, SPI target modes 1--3; area 542,450\,\umsq\\
 \bottomrule
 \end{tabularx}
 \end{center}

@@ -28,7 +28,7 @@ Environment: Icarus Verilog 12.0, cocotb 2.0.1, Python 3.13, Yosys 0.65,
 Verilator 5.046, IHP-Open-PDK `2bbec75`.
 
 ```
-TESTS=31 PASS=31 FAIL=0 SKIP=0
+TESTS=32 PASS=32 FAIL=0 SKIP=0
 TOTAL SIM TIME=5,933,840 ns
 ```
 
@@ -47,7 +47,8 @@ TOTAL SIM TIME=5,933,840 ns
 | `test_uart_rx` | Drive `ui_in[3]` with an 8N1 `0x5A` frame | Start-bit detection, centre sampling, stop-bit handling, output match |
 | `test_spi_master` | Run `spi_master.s`, sample MOSI on SCK rising | Mode 0, MSB-first `0xA5`, CS framing, done marker |
 | `test_spi_other_modes` | Reload CPOL=0 and CPOL=1 images, sample on the CPHA edge | Modes 1–3: `0xA5` recovered on the falling/rising sampling edges |
-| `test_spi_target` | Drive `ui_in` as an SPI controller, shift `0xA5` | Target-role sampling and receive path |
+| `test_spi_target` | Drive `ui_in` as an SPI controller, shift `0xA5` | Target-role sampling and receive path, mode 0 |
+| `test_spi_target_modes` | Reload the mode 1–3 images; drive each with its idle SCK level and sampling edge | CPOL selects the idle level and CPHA the sampled edge; all four modes return `0xA5` |
 | `test_i2c_master` | Run `i2c_master.s` against a cocotb target model | START, address `0x50`, data `0x42`, ACK sampling, STOP |
 | `test_i2c_master_400k` | Run `i2c_master_400k.s`, measure SCL rising-to-rising periods | Same exchange at ~400 kHz; every measured bit period is 80–84 clocks (381–400 kHz at 32 MHz) |
 | `test_ps2_device` | Run `ps2_device.s`, decode DATA on CLK falling edges | Start, eight LSB-first data bits, odd parity, stop; data `0x5A` |
@@ -169,8 +170,8 @@ at `https://toshalkumbhar8979-design.github.io/Proteus/`.
 The `GATES=yes` path runs the same cocotb suite against a flattened netlist.
 Three co-simulation tests read named core registers and are skipped there; the
 rest drive real pins. The counts below are from the last hardened netlist (26
-tests: 23 pin-level, 3 skipped). The current RTL has 31 tests; its four new
-tests are pin-level, so the next hardening will exercise 28. They pass on
+tests: 23 pin-level, 3 skipped). The current RTL has 32 tests; its six new
+tests are pin-level, so the next hardening will exercise 29. They pass on
 **both** the synthesis netlist and the post-place-and-route netlist, using the
 Icarus 13 build the action ships:
 
@@ -259,8 +260,9 @@ These are the honest gaps. They are not covered by the numbers above.
 - **No FPGA board run.** The design is mapped and placed-and-routed for an ECP5
   and closes timing at 65.9 MHz, but it has never driven a physical FPGA pin, and
   the I/O constraints are not written.
-- **The SPI target is verified in mode 0 only.** The SPI master covers modes
-  0–3; target-role CPOL/CPHA variants are firmware changes and are not tested.
+- **The SPI target covers modes 0–3 as four firmware images.** There is no
+  hardware SPI block; CPOL and CPHA are image choices, not runtime
+  configuration.
 - **PS/2 is device-to-host transmit only.** There is no keyboard/host receive
   path, no scan-code table, and no bidirectional inhibit handling.
 - **JTAG is a master only, and a minimal one.** The firmware walks a TAP to

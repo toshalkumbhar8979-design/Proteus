@@ -1016,19 +1016,31 @@ async def test_capture(dut):
     assert seen[4] == 0xAA
 
 
-async def spi_master_send_ui(dut, value: int) -> None:
-    """Bit-bang an SPI mode-0 byte on ui[0]=CS, ui[1]=MOSI, ui[2]=SCK."""
-    dut.ui_in.value = ui_word(1, 0, 0, low=0x00)  # CS low, SCK low
+async def spi_master_send_ui(dut, value: int, mode: int = 0) -> None:
+    """Bit-bang an SPI byte on ui[0]=CS, ui[1]=MOSI, ui[2]=SCK.
+
+    MOSI is held stable across both edges of every bit, which is valid for all
+    four modes: CPOL selects the idle SCK level, and CPHA selects which of the
+    two edges the target's firmware samples. The waveform is therefore the same
+    for every mode; only the target image changes.
+    """
+    idle = 0x04 if mode & 2 else 0x00  # CPOL
+    # Present the idle clock level before selecting the target: a CPOL=1 image
+    # starts by waiting for the first falling edge, so it must not see CS go
+    # low while SCK is still at the level the loader left behind.
+    dut.ui_in.value = ui_word(1, 0, 0, low=idle | 0x01)  # CS high, SCK idle
+    await ClockCycles(dut.clk, 8)
+    dut.ui_in.value = ui_word(1, 0, 0, low=idle)  # CS low
     await ClockCycles(dut.clk, 8)
     for i in range(7, -1, -1):
         bit = (value >> i) & 1
-        dut.ui_in.value = ui_word(1, 0, 0, low=(bit << 1))  # MOSI
+        dut.ui_in.value = ui_word(1, 0, 0, low=idle | (bit << 1))  # MOSI
         await ClockCycles(dut.clk, 8)
-        dut.ui_in.value = ui_word(1, 0, 0, low=(bit << 1) | 0x04)  # SCK high
+        dut.ui_in.value = ui_word(1, 0, 0, low=(idle ^ 0x04) | (bit << 1))
         await ClockCycles(dut.clk, 10)
-        dut.ui_in.value = ui_word(1, 0, 0, low=(bit << 1))  # SCK low
+        dut.ui_in.value = ui_word(1, 0, 0, low=idle | (bit << 1))
         await ClockCycles(dut.clk, 24)
-    dut.ui_in.value = ui_word(1, 0, 0, low=0x01)  # CS high
+    dut.ui_in.value = ui_word(1, 0, 0, low=idle | 0x01)  # CS high
     await ClockCycles(dut.clk, 8)
 
 
@@ -1040,6 +1052,29 @@ async def test_spi_target(dut):
     await spi_master_send_ui(dut, 0xA5)
     await wait_for_uo(dut, 0xA5, limit=5000)
     assert int(dut.uo_out.value) == 0xA5
+
+
+@cocotb.test()
+async def test_spi_target_modes(dut):
+    """Modes 1-3: same shift path, different idle level and sampling edge."""
+    await reset_dut(dut)
+    for mode, name in ((1, "spi_target_mode1.s"),
+                       (2, "spi_target_mode2.s"),
+                       (3, "spi_target_mode3.s")):
+        dut._log.info(f"SPI target mode {mode}")
+        await load_image(dut, load_source(name))
+        # Deselect and present the mode's idle clock before letting the image
+        # run: the loader leaves CS low, and a CPOL=1 image would otherwise
+        # start on that stale low SCK and shift one bit out of alignment. Then
+        # let the leading OUT UO,0 retire so a stale 0xA5 cannot satisfy the
+        # wait before this run starts.
+        idle = 0x04 if mode & 2 else 0x00
+        dut.ui_in.value = ui_word(1, 0, 0, low=idle | 0x01)  # CS high, SCK idle
+        await ClockCycles(dut.clk, 50)
+        assert int(dut.uo_out.value) != 0xA5
+        await spi_master_send_ui(dut, 0xA5, mode=mode)
+        await wait_for_uo(dut, 0xA5, limit=5000)
+        assert int(dut.uo_out.value) == 0xA5, f"mode {mode} decoded the wrong byte"
 
 
 @cocotb.test()

@@ -73,7 +73,7 @@ All of these run on the RTL through the real loader and are checked by cocotb:
 | UART 8N1, 76.8 kbaud at 32 MHz | Transmitter | `P1\n` decoded at 417 cycles/bit |
 | UART 8N1, 76.8 kbaud at 32 MHz | Receiver | `0x5A` received with centre sampling |
 | SPI modes 0–3, MSB first | Controller | `0xA5` sampled on each mode's edge |
-| SPI mode 0, MSB first | Target | `0xA5` received from a cocotb controller |
+| SPI modes 0–3, MSB first | Target | `0xA5` received in each mode from a cocotb controller |
 | I2C ~100 kHz, address `0x28` | Controller | START, address, `0x42`, ACK, STOP |
 | I2C ~400 kHz, address `0x28` | Controller | Same exchange; SCL period measured at 80–84 clocks |
 | PS/2 device-to-host | Device | 11-bit frame, odd parity, open-drain clock/data, `0x5A` |
@@ -92,7 +92,7 @@ hard part of either role.
 The verification story is the part most likely to decide a close competition.
 Proteus-1 uses three independent layers:
 
-1. **Directed cocotb tests through the loader.** Thirty-one tests drive real
+1. **Directed cocotb tests through the loader.** Thirty-two tests drive real
    frames, real pin waveforms, and real bus models. They check what a scope
    would see, not internal signals.
 2. **Exhaustive and randomized RTL/ISS lock-step.** Every opcode/subop pair in
@@ -139,12 +139,12 @@ passing precheck. Because the first run missed setup at 48 MHz, the clock was
 re-declared at 32 MHz; this build closes timing at every corner with
 **+8.90 ns** of slow-corner setup slack and 0 violating paths, and burns 8.71 mW
 typical. The 23 pin-level tests of that build also pass on its hardened netlist;
-the current suite has 31 tests, 28 of them pin-level, and the new run will
+the current suite has 32 tests, 29 of them pin-level, and the new run will
 exercise them for the first time.
 
-The honest gaps are in [`verification.md`](verification.md): no silicon, SPI
-target mode 0 only, transmit-only PS/2, a small formal property set rather than
-full ISA equivalence, and no FPGA board run. Those are the next things to close,
+The honest gaps are in [`verification.md`](verification.md): no silicon,
+transmit-only PS/2, a small formal property set rather than full ISA
+equivalence, and no FPGA board run. Those are the next things to close,
 not things the report pretends are done.
 
 ## Why this can win

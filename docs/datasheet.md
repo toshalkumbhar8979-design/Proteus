@@ -221,7 +221,7 @@ Rates are for the 32 MHz clock and are set by firmware, not by fixed dividers.
 | UART transmit | `uart_tx.s` | 76.8 kbaud 8N1 (417 clocks/bit, 0.08% error) | TX on `uo_out[7]` |
 | UART receive | `uart_rx.s` | 76.8 kbaud 8N1 | samples `ui_in[3]` mid-bit |
 | SPI controller | `spi_master.s`, `spi_master_cpol1.s` | firmware-paced; CPOL=0 and CPOL=1 images cover modes 0–3 | full duplex on `uio[0..3]` |
-| SPI target | `spi_target.s` | | **mode 0 only** |
+| SPI target | `spi_target.s`, `spi_target_mode1.s`–`spi_target_mode3.s` | firmware-paced | modes 0–3, four images |
 | I2C controller | `i2c_master.s`, `i2c_master_400k.s` | ~100 kHz / ~386 kHz | needs external pull-ups |
 | I2C target | `i2c_target.s` | address `0x28`, both rates | 7-bit addressing |
 | PS/2 device | `ps2_device.s` | ~10.5 kHz, 11-bit frame | **transmit only** |
@@ -238,7 +238,8 @@ Rates are for the 32 MHz clock and are set by firmware, not by fixed dividers.
    one non-critical disconnected pin. None is a setup or hold violation and the
    flow error count is 0; they are listed in `docs/verification.md` rather than
    suppressed.
-3. **SPI target is mode 0 only.** The controller covers modes 0–3 via two images.
+3. **SPI target modes 0–3 are four firmware images.** There is no hardware SPI
+   block; CPOL and CPHA are image choices, not runtime configuration.
 4. **PS/2 is transmit-only.** A keyboard/host receiver is not implemented.
 5. **JTAG is a master that reads IDCODE without an IR scan**, valid because
    IEEE 1149.1 puts IDCODE in the instruction register out of reset.
@@ -279,4 +280,4 @@ MIT-licensed.
 | Revision | Date | Basis |
 |---|---|---|
 | 1.0 | 2026-11-17 | First datasheet; numbers from run 43957356626, commit `18f08e0`, 8 × 4 hardening |
-| 1.1 | 2026-12-07 | 256 × 16 program, 128 × 8 data, 16-entry stack, capture trigger; area re-measured at 542,450 µm² |
+| 1.1 | 2026-12-07 | 256 × 16 program, 128 × 8 data, 16-entry stack, capture trigger, SPI target modes 1–3; area re-measured at 542,450 µm² |

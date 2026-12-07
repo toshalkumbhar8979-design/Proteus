@@ -13,11 +13,11 @@ python3 -m pip install -r requirements.txt
 make -B
 ```
 
-Expected result: `TESTS=31 PASS=31 FAIL=0 SKIP=0`. Under `GATES=yes` the three
+Expected result: `TESTS=32 PASS=32 FAIL=0 SKIP=0`. Under `GATES=yes` the three
 white-box tests are skipped; the gate-level counts quoted elsewhere come from the
 last hardened netlist (`TESTS=26 PASS=23 FAIL=0 SKIP=3`), which predates the
-16-bit capture timestamp, the differential USB image and the four new pin-level
-tests, so the next run will exercise 28.
+16-bit capture timestamp, the differential USB image and the six new pin-level
+tests, so the next run will exercise 29.
 
 ## What is covered
 
@@ -33,7 +33,7 @@ tests, so the next run will exercise 28.
 | `test_wait_timing` | exact `WAIT` cycle deltas |
 | `test_uart_tx` / `test_uart_rx` | 8N1 at 417 cycles/bit, both directions |
 | `test_spi_master` / `test_spi_other_modes` | SPI master modes 0–3 |
-| `test_spi_target` | SPI target role, mode 0 |
+| `test_spi_target` / `test_spi_target_modes` | SPI target roles, modes 0–3 |
 | `test_i2c_master` / `test_i2c_master_400k` | open-drain I2C master at 100 and 400 kHz |
 | `test_i2c_target` / `test_i2c_target_400k` | open-drain I2C target at 100 and 400 kHz |
 | `test_ps2_device` | PS/2 11-bit device frame, odd parity |
@@ -51,9 +51,9 @@ tests, so the next run will exercise 28.
 
 `make -B GATES=yes` expects `gate_level_netlist.v` in this directory, produced
 by the Tiny Tapeout GDS action. `GATES=yes` is exported to cocotb, which skips
-the three tests that read core registers; the remaining 28 tests exercise the
+the three tests that read core registers; the remaining 29 tests exercise the
 chip only through its pins (23 on the last hardened netlist, which predates the
-four new pin-level tests).
+six new pin-level tests).
 
 These pass on both the synthesis netlist and the post-place-and-route netlist in
 the `gl_test` job, which uses Icarus 13. A local run with Icarus 12 reports X on

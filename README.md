@@ -79,7 +79,7 @@ come from the passing [GDS run](https://github.com/toshalkumbhar8979-design/Prot
 | Item | Result |
 |---|---|
 | RTL | 6 Verilog-2001 modules, one clock, every flop reset or loaded before use |
-| Cocotb tests | **31/31 pass** (reset, loader, 256-word program/128-byte data/16-deep stack, ALU/memory, waits, timer, UART, SPI modes 0–3, I2C master/target 100/400 kHz, PS/2, JTAG master, capture + trigger + overflow + roll + 16-bit timestamp span, CRC-16/CRC-5, USB line code transmit and receive, a differential USB packet with SE0, opcode sweep, co-simulation) |
+| Cocotb tests | **32/32 pass** (reset, loader, 256-word program/128-byte data/16-deep stack, ALU/memory, waits, timer, UART, SPI controller/target modes 0–3, I2C master/target 100/400 kHz, PS/2, JTAG master, capture + trigger + overflow + roll + 16-bit timestamp span, CRC-16/CRC-5, USB line code transmit and receive, a differential USB packet with SE0, opcode sweep, co-simulation) |
 | RTL vs ISS | all 128 opcode/subop encodings executed in lock-step, plus 1,000 randomized cycles; every architecturally visible register compared |
 | Assembler/ISS tests | **9/9 pass** |
 | Synthesis | **542,450 µm²** mapped IHP `typ_1p20V_25C` cells: 54.1% of the 8×4 allocation (72% of a 6×4 tile set, for comparison) |
@@ -88,7 +88,7 @@ come from the passing [GDS run](https://github.com/toshalkumbhar8979-design/Prot
 | GDS / precheck | **last completed run (commit `18f08e0`) was clean**: 0 DRC errors, 0 LVS errors, precheck and gate-level test passed; the current RTL's run is in progress |
 | Post-route timing | **32 MHz passes all three corners**: slow-corner setup slack **+8.90 ns**, 0 violating paths, hold positive everywhere |
 | Hardened area | **1,724 × 711 µm** 8×4 die, 469,393 µm² of placed cells (38.9% of a 1,208,170 µm² core), 8.71 mW typical at 32 MHz — last signoff, predating the memory/stack/trigger change; the current RTL maps to 542,450 µm² (≈64% placed estimate) and needs its own run |
-| Gate-level | **23/23 pin-level tests pass** on the post-place-and-route netlist (last hardened run; the current suite adds four pin-level tests, so the next run will exercise 28); the three white-box co-simulation tests are skipped by design |
+| Gate-level | **23/23 pin-level tests pass** on the post-place-and-route netlist (last hardened run; the current suite adds six pin-level tests, so the next run will exercise 29); the three white-box co-simulation tests are skipped by design |
 | Formal | **6 invariants proved** with yosys SAT, bounded and by induction (PC freeze, timer monotonicity, FIFO bound, loader frame isolation, idle outputs, CALL/RET return stack) |
 | FPGA portability | ECP5 25k: 1,611 LUT4 (6%), 544 FF (2%), **65.9 MHz** against the 32 MHz target — mapped and routed, no board needed |
 
@@ -112,7 +112,7 @@ chip. Rebuild with `make die` after
 ## One core, every protocol
 
 There is no UART block, no SPI block, no I2C block. The table below is the same
-core running fourteen different images across ten protocol roles.
+core running seventeen different images across ten protocol roles.
 Every row is a cocotb test against the RTL through the real loader, not a
 hand-written waveform.
 
@@ -121,7 +121,7 @@ hand-written waveform.
 | UART 8N1 | transmitter | 76.8 kbaud, 417 clocks per bit | `WAIT 417` per bit, `SETB`/`CLRB` on the TX pin | `test_uart_tx` |
 | UART 8N1 | receiver | 76.8 kbaud | `WAIT` to the bit centre, sample `ui_in` | `test_uart_rx` |
 | SPI | controller | modes 0–3, both clock polarities | drive SCK, sample on the active edge | `test_spi_master`, `test_spi_other_modes` |
-| SPI | target | mode 0 | `WAIT_EDGE` on SCK, shift on the pad | `test_spi_target` |
+| SPI | target | modes 0–3 | `WAIT_PIN` on the selected SCK edge, shift on the pad | `test_spi_target`, `test_spi_target_modes` |
 | I2C | controller | ~100 kHz and ~386 kHz (156 and 38-clock half periods) | open-drain `uio`, `WAIT` per phase | `test_i2c_master`, `test_i2c_master_400k` |
 | I2C | target | 100 kHz and 400 kHz | open-drain ACK, edge waits on SCL | `test_i2c_target`, `test_i2c_target_400k` |
 | PS/2 | device | ~10.5 kHz (9 × `WAIT 167`) | open-drain clock and data, odd parity | `test_ps2_device` |
@@ -215,6 +215,9 @@ because ASIC RAM powers up undefined.
 | [`spi_master.s`](programs/spi_master.s) | SPI modes 0–1 (CPOL=0), MSB first, `0xA5` |
 | [`spi_master_cpol1.s`](programs/spi_master_cpol1.s) | SPI modes 2–3 (CPOL=1), MSB first, `0xA5` |
 | [`spi_target.s`](programs/spi_target.s) | SPI target role on `ui_in`, mode 0 |
+| [`spi_target_mode1.s`](programs/spi_target_mode1.s) | SPI target, mode 1: CPOL=0, sample on the falling edge |
+| [`spi_target_mode2.s`](programs/spi_target_mode2.s) | SPI target, mode 2: CPOL=1, sample on the falling edge |
+| [`spi_target_mode3.s`](programs/spi_target_mode3.s) | SPI target, mode 3: CPOL=1, sample on the rising edge |
 | [`i2c_master.s`](programs/i2c_master.s) | START/STOP, address `0x28`, write `0x42`, ACK, ~100 kHz |
 | [`i2c_master_400k.s`](programs/i2c_master_400k.s) | Same exchange at ~400 kHz; SCL period is measured by the test |
 | [`i2c_target.s`](programs/i2c_target.s) | Target role, address `0x50`, open-drain ACK |
