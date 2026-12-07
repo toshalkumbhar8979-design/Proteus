@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Toshal Kumbhar
 // SPDX-License-Identifier: Apache-2.0
-// Proteus-1 data memory: 64 bytes, asynchronous read, synchronous write.
+// Proteus-1 data memory: 128 bytes, asynchronous read, synchronous write.
 //
 // The core supplies one read address (direct or indexed) and one write address.
 // Firmware must initialise any byte it reads; there is no hardware reset for the
@@ -9,7 +9,7 @@
 `default_nettype none
 
 module proteus_data_ram #(
-    parameter integer AW = 6,
+    parameter integer AW = 7,
     parameter integer DW = 8
 ) (
     input  wire              clk,

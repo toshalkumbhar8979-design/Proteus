@@ -27,6 +27,7 @@ from proteus_isa import (
     OP_IO,
     OP_LOAD,
     OP_MISC,
+    OP_QUAL,
     OP_RX,
     OP_SER,
     OP_SHIFT,
@@ -37,7 +38,7 @@ from proteus_isa import (
 
 MASK8 = 0xFF
 MASK16 = 0xFFFF
-PC_MASK = 0x7F  # 128-word program memory; PC is 7 bits
+PC_MASK = 0xFF  # 256-word program memory; PC is 8 bits
 
 
 def crc16_byte(crc: int, byte: int) -> int:
@@ -66,13 +67,13 @@ class CaptureEntry:
 class ProteusISS:
     def __init__(self, program: dict[int, int] | None = None, data: dict[int, int] | None = None):
         self.prog = [0] * 256
-        self.data = [0] * 64
+        self.data = [0] * 128
         if program:
             for addr, word in program.items():
                 self.prog[addr & 0xFF] = word & 0xFFFF
         if data:
             for addr, byte in data.items():
-                self.data[addr & 0x3F] = byte & 0xFF
+                self.data[addr & 0x7F] = byte & 0xFF
         self.reset()
 
     def reset(self) -> None:
@@ -81,7 +82,7 @@ class ProteusISS:
         self.y = 0
         self.pc = 0
         self.sp = 0
-        self.stack = [0] * 8
+        self.stack = [0] * 16
         self.z = 0
         self.c = 0
         self.n = 0
@@ -110,6 +111,10 @@ class ProteusISS:
         self.cap_rd_ptr = 0
         self.cap_count = 0
         self.cap_last_pins = 0
+        self.cap_qual_mask = 0
+        self.cap_qual_val = 0
+        self.cap_trig_en = 0
+        self.cap_fired = 1
         self.crc16 = 0xFFFF
         self.crc5 = 0x1F
         self.ser_shift = 0
@@ -285,13 +290,13 @@ class ProteusISS:
                 elif sub == 2:
                     self.y = imm
                 elif sub == 3:
-                    self.a = self.data[self.x & 0x3F]
+                    self.a = self.data[self.x & 0x7F]
                 elif sub == 4:
-                    data_write = (self.x & 0x3F, self.a)
+                    data_write = (self.x & 0x7F, self.a)
                 elif sub == 5:
-                    self.a = self.data[imm & 0x3F]
+                    self.a = self.data[imm & 0x7F]
                 elif sub == 6:
-                    data_write = (imm & 0x3F, self.a)
+                    data_write = (imm & 0x7F, self.a)
                 elif sub == 7:
                     code = imm & 0x7
                     if code == 0:
@@ -342,10 +347,10 @@ class ProteusISS:
                         self.pc = imm & PC_MASK
                 elif sub == 5:
                     self.stack[self.sp] = (self.pc) & MASK8
-                    self.sp = (self.sp + 1) & 0x7
+                    self.sp = (self.sp + 1) & 0xF
                     self.pc = imm & PC_MASK
                 elif sub == 6:
-                    self.sp = (self.sp - 1) & 0x7
+                    self.sp = (self.sp - 1) & 0xF
                     self.pc = self.stack[self.sp] & PC_MASK
                 elif sub == 7:
                     old_y = self.y
@@ -577,26 +582,61 @@ class ProteusISS:
                     self.z = 0 if self.rx_err else 1
                     self.n = 0
 
+            elif op == OP_QUAL:
+                if sub in (0, 1):
+                    byte = self.a & 0xFF
+                    high = 1 if imm & 1 else 0
+                    if sub == 0:
+                        if high:
+                            self.cap_qual_mask = (self.cap_qual_mask & 0x00FF) | (byte << 8)
+                        else:
+                            self.cap_qual_mask = (self.cap_qual_mask & 0xFF00) | byte
+                    else:
+                        if high:
+                            self.cap_qual_val = (self.cap_qual_val & 0x00FF) | (byte << 8)
+                        else:
+                            self.cap_qual_val = (self.cap_qual_val & 0xFF00) | byte
+                elif sub == 2:
+                    armed = 1 if (self.cap_en and self.cap_trig_en and not self.cap_fired) else 0
+                    self.a = (self.cap_fired << 1) | armed
+
         # ---- data memory write lands at the end of the tick ----
         if data_write is not None:
             addr, value = data_write
             self.data[addr] = value & MASK8
 
         # ---- capture FIFO update (same edge as the CPU) ----
-        enabling = cap_set_en and bool(cap_en_val) and not self.cap_en
+        trig_val = (imm >> 2) & 1
+        starting = bool(cap_set_en) and bool(cap_en_val)
         if cap_clear:
             self.cap_wr = 0
             self.cap_rd_ptr = 0
             self.cap_count = 0
-            self.cap_last_pins = 0
-            # cap_en is not changed by CAP_CLR
+            self.cap_last_pins = pins
+            # CAP_CLR re-arms a triggered capture; it does not change cap_en.
+            self.cap_fired = 0 if self.cap_trig_en else 1
         else:
             if cap_set_en:
                 self.cap_en = 1 if cap_en_val else 0
                 self.cap_mode = 1 if (imm >> 1) & 1 else 0
+                self.cap_trig_en = trig_val
 
-            pushing = self.cap_en and (not enabling) and (pins != self.cap_last_pins)
-            if enabling:
+            pushing = (
+                self.cap_en
+                and not starting
+                and (not self.cap_trig_en or self.cap_fired)
+                and (pins != self.cap_last_pins)
+            )
+            if starting:
+                self.cap_fired = 0 if trig_val else 1
+                self.cap_last_pins = pins
+            elif (
+                self.cap_en
+                and self.cap_trig_en
+                and not self.cap_fired
+                and (pins & self.cap_qual_mask) == (self.cap_qual_val & self.cap_qual_mask)
+            ):
+                self.cap_fired = 1
                 self.cap_last_pins = pins
             elif pushing:
                 self.cap_last_pins = pins

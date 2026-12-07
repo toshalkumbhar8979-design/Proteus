@@ -18,8 +18,8 @@
 `default_nettype none
 
 module proteus_core #(
-    parameter integer PROG_AW = 7,
-    parameter integer DATA_AW = 6
+    parameter integer PROG_AW = 8,
+    parameter integer DATA_AW = 7
 ) (
     input  wire                  clk,
     input  wire                  rst_n,       // core reset, active low
@@ -61,6 +61,7 @@ module proteus_core #(
   localparam [4:0] OP_CRC    = 5'd12;
   localparam [4:0] OP_SER    = 5'd13;
   localparam [4:0] OP_RX     = 5'd14;
+  localparam [4:0] OP_QUAL   = 5'd15;
 
   // ---------------------------------------------------------------------------
   // Architectural state
@@ -69,8 +70,8 @@ module proteus_core #(
   reg [7:0]          x;
   reg [7:0]          y;
   reg [PROG_AW-1:0]  pc;
-  reg [2:0]          sp;
-  reg [7:0]          stack [0:7];
+  reg [3:0]          sp;
+  reg [7:0]          stack [0:15];
   reg                z;
   reg                c;
   reg                n;
@@ -238,9 +239,19 @@ module proteus_core #(
   wire cap_clear   = cap_insn && (sub == 3'd6);
   wire cap_en_val  = imm[0];
   wire cap_roll_val = imm[1];
+  wire cap_trig_val = imm[2];
+
+  // Trigger qualifier writes: QUAL_MASK selects the mask byte and QUAL_VAL the
+  // value byte with imm[0]; the data comes from A, so a 16-bit pattern is four
+  // instructions rather than a second instruction format. QUAL_STAT reads the
+  // armed/fired pair in A[1:0].
+  wire qual_insn = cpu_active && (op == OP_QUAL);
+  wire qual_we   = qual_insn && (sub <= 3'd1);
+  wire [1:0] qual_sel = {sub[0], imm[0]};
 
   wire [31:0] cap_head;
   wire [7:0]  cap_status;
+  wire [1:0]  qual_stat;
 
   // ---------------------------------------------------------------------------
   // Protocol helper datapath. The serialiser is NRZI with USB bit stuffing: a
@@ -272,10 +283,15 @@ module proteus_core #(
       .set_en    (cap_set_en),
       .en_val    (cap_en_val),
       .roll_val  (cap_roll_val),
+      .trig_val  (cap_trig_val),
       .pop       (cap_pop),
       .clear     (cap_clear),
+      .qual_we   (qual_we),
+      .qual_sel  (qual_sel),
+      .qual_data (a),
       .head_data (cap_head),
-      .status    (cap_status)
+      .status    (cap_status),
+      .qual_stat (qual_stat)
   );
 
   // ---------------------------------------------------------------------------
@@ -298,7 +314,7 @@ module proteus_core #(
       x          <= 8'b0;
       y          <= 8'b0;
       pc         <= {PROG_AW{1'b0}};
-      sp         <= 3'b0;
+      sp         <= 4'b0;
       z          <= 1'b0;
       c          <= 1'b0;
       n          <= 1'b0;
@@ -327,7 +343,7 @@ module proteus_core #(
       rx_ones    <= 3'b0;
       rx_pend    <= 1'b0;
       rx_err     <= 1'b0;
-      for (i = 0; i < 8; i = i + 1) begin
+      for (i = 0; i < 16; i = i + 1) begin
         stack[i] <= 8'b0;
       end
     end else if (en) begin
@@ -467,13 +483,13 @@ module proteus_core #(
                 3'd3: if (c)  pc <= imm[PROG_AW-1:0];
                 3'd4: if (!c) pc <= imm[PROG_AW-1:0];
                 3'd5: begin
-                  stack[sp] <= {1'b0, pc} + 8'd1;
-                  sp        <= sp + 3'd1;
+                  stack[sp] <= pc + 8'd1;
+                  sp        <= sp + 4'd1;
                   pc        <= imm[PROG_AW-1:0];
                 end
                 3'd6: begin
-                  pc <= stack[sp - 3'd1][PROG_AW-1:0];
-                  sp <= sp - 3'd1;
+                  pc <= stack[sp - 4'd1];
+                  sp <= sp - 4'd1;
                 end
                 3'd7: begin
                   y <= y_dec;
@@ -610,6 +626,16 @@ module proteus_core #(
                 3'd5: a <= cap_status;
                 3'd6: cap_rd <= 32'b0;
                 3'd7: a <= cap_rd[31:24];        // timestamp high byte
+                default: ;
+              endcase
+            end
+
+            // ---------------------------------------------------------------
+            OP_QUAL: begin
+              case (sub)
+                3'd0: ; // QUAL_MASK, combinational
+                3'd1: ; // QUAL_VAL, combinational
+                3'd2: a <= {6'b0, qual_stat};
                 default: ;
               endcase
             end
@@ -792,25 +818,25 @@ module proteus_core #(
       // PC and drops sp. These two assertions tie the pointer arithmetic to the
       // data so neither half can drift: right after a CALL the slot below the
       // new sp must hold the return address, and right after a RET the PC must
-      // be exactly the slot the popped pointer addresses. sp is three bits, so
-      // an overflow wraps to entry 0 on purpose; the modulo-8 index below is the
+      // be exactly the slot the popped pointer addresses. sp is four bits, so
+      // an overflow wraps to entry 0 on purpose; the modulo-16 index below is the
       // same arithmetic the RTL performs, including that wrap.
       if ($past(rst_n) && $past(cpu_active)) begin
         if (($past(op) == OP_BRANCH) && ($past(sub) == 3'd5)) begin
-          assert (sp == ($past(sp) + 3'd1));
-          assert (stack[sp - 3'd1] == ({1'b0, $past(pc)} + 8'd1));
+          assert (sp == ($past(sp) + 4'd1));
+          assert (stack[sp - 4'd1] == ($past(pc) + 8'd1));
         end
         if (($past(op) == OP_BRANCH) && ($past(sub) == 3'd6)) begin
-          assert (sp == ($past(sp) - 3'd1));
-          // RET loads only PROG_AW bits, so a return address of 0x80 (PC was
-          // 0x7F) comes back as 0. Compare through the same truncation.
+          assert (sp == ($past(sp) - 4'd1));
+          // The PC is now the full eight bits of the return address, so this
+          // compares the whole byte; the old 7-bit truncation is gone.
           //
           // The index is the *current* sp: $past samples the whole expression
           // one edge back, and in that cycle sp was one higher than it is now,
           // so stack[sp - 1] here is exactly the slot RET read. Writing
           // $past(stack[$past(sp) - 1]) instead would sample with sp from two
           // cycles back and be off by one frame.
-          assert ({1'b0, pc} == ($past(stack[sp - 3'd1]) & 8'h7F));
+          assert (pc == $past(stack[sp - 4'd1]));
         end
       end
 `endif

@@ -25,6 +25,7 @@ OP_CAP = 11
 OP_CRC = 12
 OP_SER = 13
 OP_RX = 14
+OP_QUAL = 15
 
 OPCODE_NAMES = {
     OP_ALU: "ALU",
@@ -42,6 +43,7 @@ OPCODE_NAMES = {
     OP_CRC: "CRC",
     OP_SER: "SER",
     OP_RX: "RX",
+    OP_QUAL: "QUAL",
 }
 
 ALU_NAMES = ["ADD", "ADC", "SUB", "SBC", "AND", "OR", "XOR", "CMP"]
@@ -199,10 +201,9 @@ def disassemble(word: int, pc: int | None = None) -> Decoded:
             2: "CAP_UI",
             3: "CAP_UIO",
             4: "CAP_TS",
-            7: "CAP_TSH",
             5: "CAP_STATUS",
             6: "CAP_CLR",
-            7: ".word ; reserved CAP 7",
+            7: "CAP_TSH",
         }[sub]
         text = cap_ops
     elif op == OP_CRC:
@@ -222,11 +223,10 @@ def disassemble(word: int, pc: int | None = None) -> Decoded:
             0: "SER_LD",
             1: "SER_NEXT",
             2: "SER_LEVEL",
-            6: "SER_JK",
             3: "SER_BUSY",
             4: "SER_ONES",
             5: f"SER_SET {imm & 1}",
-            6: ".word ; reserved SER 6",
+            6: "SER_JK",
             7: ".word ; reserved SER 7",
         }[sub]
         text = ser_ops
@@ -242,6 +242,18 @@ def disassemble(word: int, pc: int | None = None) -> Decoded:
             7: ".word ; reserved RX 7",
         }[sub]
         text = rx_ops
+    elif op == OP_QUAL:
+        qual_ops = {
+            0: f"QUAL_MASK {imm & 1}",
+            1: f"QUAL_VAL {imm & 1}",
+            2: "QUAL_STAT",
+            3: ".word ; reserved QUAL 3",
+            4: ".word ; reserved QUAL 4",
+            5: ".word ; reserved QUAL 5",
+            6: ".word ; reserved QUAL 6",
+            7: ".word ; reserved QUAL 7",
+        }[sub]
+        text = qual_ops
     else:
         text = f".word 0x{word:04X} ; reserved opcode"
 

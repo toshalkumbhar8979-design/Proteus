@@ -23,7 +23,7 @@ the status column only with evidence; do not tick an item because it is planned.
 | GDS build | `.github/workflows/gds.yaml` | **passes** (run 43957356626, commit `18f08e0`, 8×4); 0 DRC, 0 LVS, antenna clean, `gds`/`precheck`/`gl_test`/`viewer` all green |
 | Tiny Tapeout precheck | `precheck` job in `gds.yaml` | **passes** |
 | Post-route timing | GDS action report | **32 MHz passes**: slow-corner setup +8.90 ns, 0 violating paths, hold positive |
-| Gate-level smoke test | `test/Makefile GATES=yes`, `gl_test` job | **23/23 pin-level pass** on the last hardened 8×4 netlist; the 3 white-box co-simulation tests are skipped by design. That netlist predates the 16-bit capture timestamp and the differential USB image, so a new run is the authority for those |
+| Gate-level smoke test | `test/Makefile GATES=yes`, `gl_test` job | **23/23 pin-level pass** on the last hardened 8×4 netlist; the 3 white-box co-simulation tests are skipped by design. That netlist predates the 16-bit capture timestamp, the differential USB image, the 256-word memory and the capture trigger, so a new run is the authority for those; the current suite has 28 pin-level tests |
 | Formal verification | `scripts/formal.sh`, `formal` CI job | **6 invariants proved** (BMC + induction), including the return stack |
 | FPGA check without hardware | `scripts/synth_fpga.sh` | **ECP5 map + PnR**: 1,611 LUT4, 544 FF, 65.9 MHz vs 32 MHz target |
 | AI-use disclosure | `docs/competition.md` | **done** |
@@ -60,8 +60,8 @@ The two engineering items that were on this list are done:
   31 shift clocks, and the `0xC3` success marker.
 - **Return-stack property.** `scripts/formal.sh` now proves the sixth
   invariant: after a CALL, the slot below the new `sp` holds `PC+1`; after a
-  RET, the PC equals the slot the pointer popped, through the same truncation
-  the instruction performs.
+  RET, the PC equals the slot the pointer popped. With the 8-bit PC and
+  16-entry stack the comparison is the whole byte, not a truncated 7-bit value.
 
 If there is one more push before January, the remaining high-value addition is
 a short capture/replay demo video — the cheapest way to make the chip legible
@@ -69,9 +69,10 @@ to a human judge.
 
 ## Claims to keep honest
 
-- The local 309,183 µm² number is a synthesis estimate for the current design;
-  the hardened numbers are 469,393 µm² of placed cells in a 1,208,170 µm² core,
-  from the signed-off 8×4 run.
+- The local 542,450 µm² number is a synthesis estimate for the current design
+  (256-word program, 128-byte data, 16-entry stack, capture trigger); the
+  hardened numbers are 469,393 µm² of placed cells in a 1,208,170 µm² core,
+  from the signed-off 8×4 run, which predates those blocks.
 - The SPI target is mode 0 only.
 - The 48 MHz build failed slow-corner setup. The declared clock is 32 MHz, and
   that build passed post-route timing with +8.90 ns of slow-corner slack.

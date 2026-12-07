@@ -6,11 +6,11 @@
 | Process | IHP SG13CMOS5L, 130 nm BiCMOS, 5 metal layers, via Tiny Tapeout |
 | Allocation | 8 × 4 tiles; die 1,724.16 × 710.64 µm (1,225,260 µm²) |
 | Clock | **32 MHz** (31.25 ns), single clock domain, fully static |
-| Core logic | 469,393 µm² placed (38.9% of a 1,208,170 µm² core), 28,191 standard cells |
-| Power | **8.71 mW** typical at 32 MHz, 25 °C |
+| Core logic | **542,450 µm² mapped** (54.1% of the 8 × 4 allocation). The last hardened netlist placed 469,393 µm² (38.9% of a 1,208,170 µm² core) and predates this RTL |
+| Power | **8.71 mW** typical at 32 MHz, 25 °C (last hardened netlist) |
 | Pins | 24 digital I/O: 8 in, 8 out, 8 bidirectional with per-bit enable and open-drain |
-| Program store | 128 × 16 bit, host-loaded, volatile |
-| Status | **Silicon not fabricated.** All figures are from the signed-off netlist (run 43957356626) |
+| Program store | 256 × 16 bit, host-loaded, volatile |
+| Status | **Silicon not fabricated.** Timing/power are from run 43957356626; the current RTL's area is a synthesis estimate and needs its own GDS run |
 | License | Apache-2.0 |
 
 ---
@@ -30,23 +30,35 @@ measurement: `WAIT 417` is 417 clocks, every time. That determinism is the whole
 product — it is what lets bit-banging reach 76.8 kbaud with 0.08% error and what
 makes a captured waveform reproducible in simulation.
 
-The design occupies 38.9% of its granted 8 × 4 allocation. The remaining area is
-fill, decap, tap cells and routing, which is the normal headroom a routed die
-carries rather than unused capability.
+The design occupies 54.1% of its granted 8 × 4 allocation before placement; at
+the 1.42x placed-to-mapped ratio the last hardened build showed, that is about
+64% of the core, with the rest left for the clock tree, routing and timing
+repair. The previous 128-word build placed 38.9%; the extra area now carries
+memory, the deeper stack and the capture trigger rather than fill.
+
+**One image runs at a time.** There is one program counter and program memory
+holds one image, so the chip is a UART or an SPI controller or an I2C target,
+not several at once; loading another image halts the core and rewrites the
+array. The capture engine is independent of the CPU: while firmware drives pins,
+it samples all 16 of them every enabled clock and records changes, so generating
+a waveform and recording it happen in the same run. The CPU has no interrupts
+and a blocking `WAIT` stalls it, so two protocols in one image have to be
+interleaved cooperatively in firmware rather than preempting each other.
 
 ## 2. Features
 
-- **8-bit accumulator CPU** — `A`, `X`, `Y`; 7-bit `PC`; 8-deep circular return
-  stack; `Z`/`C`/`N` flags. 15 opcode classes, one clock each.
-- **128 × 16 program memory** and **64 × 8 data memory**, written by the host.
+- **8-bit accumulator CPU** — `A`, `X`, `Y`; 8-bit `PC`; 16-deep circular return
+  stack; `Z`/`C`/`N` flags. 16 opcode classes, one clock each.
+- **256 × 16 program memory** and **128 × 8 data memory**, written by the host.
 - **24 digital pins** — 8 dedicated inputs, 8 dedicated outputs, 8 bidirectional
   pins with per-bit output enable and per-bit open-drain mode, so I2C, wired-OR
   buses and shared pinouts need no external glue.
 - **Exact delays** — `WAIT n` (1…255, `0` = 256), `WAIT_PIN0/1` on a mask,
   `WAIT_EDGE` on any masked change.
 - **16-bit cycle counter** with an atomic low/high read pair.
-- **32-entry capture buffer** recording `{cycle[7:0], uio_in, ui_in}` on every pin
-  change, in drop-on-full FIFO mode or roll mode (newest 32 edges).
+- **32-entry capture buffer** recording `{cycle[15:0], uio_in, ui_in}` on every
+  pin change, in drop-on-full FIFO mode or roll mode (newest 32 edges), with a
+  16-bit mask/value trigger that arms recording on a pin pattern (`QUAL`).
 - **CRC helpers** — CRC-16/USB (byte per instruction, check value `0xB4C8` for
   `"123456789"`) and CRC-5/USB (bit per instruction).
 - **NRZI line coder with bit stuffing** (`SER`) and its matching **receiver with
@@ -111,9 +123,11 @@ Power scales with clock frequency and with how hard the firmware drives pins;
 |---|---|
 | Die | 1,724.16 × 710.64 µm (1,225,260 µm²) |
 | Core | 1,208,170 µm² |
-| Placed standard cells | 469,393 µm² (38.9%) |
-| Standard-cell instances | 28,191 (3,734 sequential) |
-| DRC / LVS / antenna | 0 / 0 / 0 |
+| Mapped cells, current RTL | 542,450 µm² (54.1% of nominal 8 × 4) |
+| Placed standard cells, last hardened run | 469,393 µm² (38.9% core) |
+| Standard-cell instances, last hardened run | 28,191 (3,734 sequential) |
+| Placed estimate, current RTL | ≈770k µm² (≈64% core) at the 1.42x ratio |
+| DRC / LVS / antenna, last hardened run | 0 / 0 / 0 |
 
 ## 5. AC timing
 
@@ -135,9 +149,9 @@ timing means the part runs down to DC. On an ECP5-25F FPGA the same RTL closes a
 
 | Resource | Size | Address / access |
 |---|---|---|
-| Program memory | 128 × 16 bit | word address `0x00`–`0x7F`; loaded by host, PC is 7 bits |
-| Data memory | 64 × 8 bit | byte address `0x00`–`0x3F`; `(X)`, `(imm[5:0])` |
-| Return stack | 8 × 8 bit | managed by `CALL` / `RET`; circular, overflow wraps |
+| Program memory | 256 × 16 bit | word address `0x00`–`0xFF`; loaded by host, PC is 8 bits |
+| Data memory | 128 × 8 bit | byte address `0x00`–`0x7F`; `(X)`, `(imm[6:0])` |
+| Return stack | 16 × 8 bit | managed by `CALL` / `RET`; circular, overflow wraps |
 | Capture buffer | 32 × 32 bit | `{cycle[15:0], uio_in, ui_in}`; `CAP_POP` then `CAP_UI/UIO/TS/TSH` |
 | Cycle counter | 16 bit | `TMR_LO` latches high byte, `TMR_HI` reads it |
 | CRC-16 / CRC-5 | 16 / 5 bit | `CRC16_*`, `CRC5_*`; reset to `0xFFFF` / `0x1F` |
@@ -166,11 +180,12 @@ Sixteen bits per instruction: `opcode[15:11]`, `subop[10:8]`, `imm[7:0]`.
 | 8 | `ALUX` | the ALU table with `X` as the operand |
 | 9 | `ALUY` | the ALU table with `Y` as the operand |
 | 10 | `TIMER` | `TMR_LO`, `TMR_HI`, `TMR_CLR`, `ID` |
-| 11 | `CAP` | `CAP_EN` (FIFO/roll), `CAP_POP`, `CAP_UI`, `CAP_UIO`, `CAP_TS`, `CAP_TSH`, `CAP_STATUS`, `CAP_CLR` |
+| 11 | `CAP` | `CAP_EN` (FIFO/roll/trigger), `CAP_POP`, `CAP_UI`, `CAP_UIO`, `CAP_TS`, `CAP_TSH`, `CAP_STATUS`, `CAP_CLR` |
 | 12 | `CRC` | `CRC16_RST`, `CRC16_ADD`, `CRC16_LO/HI`, `CRC5_RST`, `CRC5_BIT`, `CRC5` |
 | 13 | `SER` | `SER_LD`, `SER_NEXT`, `SER_LEVEL`, `SER_BUSY`, `SER_ONES`, `SER_SET`, `SER_JK` |
 | 14 | `RX` | `RX_RST`, `RX_BIT`, `RX_ONES`, `RX_ERR` |
-| 15–31 | reserved | execute as `NOP`; the assembler rejects them |
+| 15 | `QUAL` | `QUAL_MASK`, `QUAL_VAL`, `QUAL_STAT` — the capture trigger pattern |
+| 16–31 | reserved | execute as `NOP`; the assembler rejects them |
 
 Cycle cost: 1 clock for everything except `WAIT n` (exactly `n`, `0` = 256),
 `WAIT_PIN*`/`WAIT_EDGE` (≥ 1, until the condition holds) and `HALT` (1, then
@@ -188,8 +203,8 @@ low. Frames are 32 bits, MSB first:
 | Command | Meaning |
 |---|---|
 | `0x00` | no operation (also the read-response frame) |
-| `0x01` | write program word: `prog[address[6:0]] ← data` |
-| `0x02` | write data byte: `data[address[5:0]] ← data[7:0]` |
+| `0x01` | write program word: `prog[address[7:0]] ← data` |
+| `0x02` | write data byte: `data[address[6:0]] ← data[7:0]` |
 | `0x03` | control: `run ← data[0]`; `run = 0` resets and holds the core |
 | `0x04` | latch the program word at `address` for the next frame's MISO |
 
@@ -212,7 +227,7 @@ Rates are for the 32 MHz clock and are set by firmware, not by fixed dividers.
 | PS/2 device | `ps2_device.s` | ~10.5 kHz, 11-bit frame | **transmit only** |
 | JTAG master | `jtag_idcode.s` | firmware-paced | reads IDCODE; **no IR scan** |
 | USB low-speed framing | `usb_data_tx.s` | 21/22-clock dither, 1.506 Mbit/s | differential J/K on D-/D+, SE0 end-of-packet; rate inside ±1.5% |
-| Logic analyser | `capture_demo.s` | every clock | 32 entries, FIFO or roll |
+| Logic analyser | `capture_demo.s` | every clock | 32 entries, FIFO or roll, pattern trigger |
 
 ## 10. Errata and limitations
 
@@ -233,10 +248,15 @@ Rates are for the 32 MHz clock and are set by firmware, not by fixed dividers.
    stuffed bit. A packet that does need one still transmits correctly through the
    `SER` helper; it just shifts the slots, so that case wants a timer-paced loop.
 7. **Program memory is volatile and undefined at power-up**; the host must load
-   an image before `run = 1`.
-8. **Opcodes 15–31 are reserved** and execute as `NOP`. Firmware must not use
+   an image before `run = 1`. One image runs at a time, and changing protocol
+   means stopping and reloading.
+8. **No interrupts and no second context.** A blocking `WAIT`/`WAIT_PIN` stalls
+   the CPU, so two protocols in one image must be interleaved by firmware and
+   cannot preempt each other. The capture engine is the exception: it keeps
+   sampling independently while the CPU runs.
+9. **Opcodes 16–31 are reserved** and execute as `NOP`. Firmware must not use
    them; the assembler refuses to emit them.
-9. **Formal verification is bounded** (40-cycle BMC plus temporal induction over
+10. **Formal verification is bounded** (40-cycle BMC plus temporal induction over
    six properties), not full ISA equivalence.
 
 ## 11. Documents and support
@@ -259,3 +279,4 @@ Apache-2.0.
 | Revision | Date | Basis |
 |---|---|---|
 | 1.0 | 2026-11-17 | First datasheet; numbers from run 43957356626, commit `18f08e0`, 8 × 4 hardening |
+| 1.1 | 2026-12-07 | 256 × 16 program, 128 × 8 data, 16-entry stack, capture trigger; area re-measured at 542,450 µm² |

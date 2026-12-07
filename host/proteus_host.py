@@ -30,8 +30,8 @@ import json
 import sys
 import time
 
-PROG_WORDS = 128
-DATA_BYTES = 64
+PROG_WORDS = 256
+DATA_BYTES = 128
 NOP = 0x0000
 
 CMD_NOP = 0x00

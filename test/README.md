@@ -13,10 +13,11 @@ python3 -m pip install -r requirements.txt
 make -B
 ```
 
-Expected result: `TESTS=27 PASS=27 FAIL=0 SKIP=0`. Under `GATES=yes` the three
+Expected result: `TESTS=31 PASS=31 FAIL=0 SKIP=0`. Under `GATES=yes` the three
 white-box tests are skipped; the gate-level counts quoted elsewhere come from the
 last hardened netlist (`TESTS=26 PASS=23 FAIL=0 SKIP=3`), which predates the
-16-bit capture timestamp and the differential USB image.
+16-bit capture timestamp, the differential USB image and the four new pin-level
+tests, so the next run will exercise 28.
 
 ## What is covered
 
@@ -25,6 +26,10 @@ last hardened netlist (`TESTS=26 PASS=23 FAIL=0 SKIP=3`), which predates the
 | `test_reset` | outputs driven low, no floating pins |
 | `test_loader_readback` | program write and pipelined readback |
 | `test_selftest_basic` | ALU, flags, memory, bit ops, timer signature |
+| `test_program_high_half` | `JMP`/`CALL`/`RET` at `0xF0`–`0xFD`, including loader address bit 7 |
+| `test_data_high_byte` | data byte 127 through the loader and a direct `LD` |
+| `test_stack_depth_16` | nine nested calls return correctly |
+| `test_capture_trigger` | masked pattern arms capture; pre-trigger edges are not recorded |
 | `test_wait_timing` | exact `WAIT` cycle deltas |
 | `test_uart_tx` / `test_uart_rx` | 8N1 at 417 cycles/bit, both directions |
 | `test_spi_master` / `test_spi_other_modes` | SPI master modes 0–3 |
@@ -33,21 +38,22 @@ last hardened netlist (`TESTS=26 PASS=23 FAIL=0 SKIP=3`), which predates the
 | `test_i2c_target` / `test_i2c_target_400k` | open-drain I2C target at 100 and 400 kHz |
 | `test_ps2_device` | PS/2 11-bit device frame, odd parity |
 | `test_jtag_idcode` | JTAG master against a modelled TAP: reset, Shift-DR, 32-bit IDCODE |
-| `test_capture` / `test_capture_overflow` / `test_capture_roll` | timestamped pin-change buffer, full/overflow status, roll mode keeping the newest 32 |
+| `test_capture` / `test_capture_overflow` / `test_capture_roll` / `test_capture_trigger` | timestamped pin-change buffer, full/overflow status, roll mode keeping the newest 32, mask/value trigger |
 | `test_crc_helpers` | CRC-16/USB against the published check value, CRC-5 against a reference |
 | `test_usb_line_code` | NRZI + bit-stuffing level sequence against an independent reference |
 | `test_usb_data_packet` | firmware emits SYNC, PID, payload and CRC-16/USB; the decoded bytes and the level stream are compared against independent references |
 | `test_pin_wait` | level waits on `ui_in` |
 | `test_timer_cosim` | timer clear, atomic latch, wrap past 255 cycles |
-| `test_opcode_sweep` | all 120 opcode/subop encodings against the ISS |
+| `test_opcode_sweep` | all 128 opcode/subop encodings against the ISS |
 | `test_random_cosim` | 1,000-clock RTL/ISS lock-step |
 
 ## Gate level
 
 `make -B GATES=yes` expects `gate_level_netlist.v` in this directory, produced
 by the Tiny Tapeout GDS action. `GATES=yes` is exported to cocotb, which skips
-the three tests that read core registers; the remaining 18 tests exercise the
-chip only through its pins.
+the three tests that read core registers; the remaining 28 tests exercise the
+chip only through its pins (23 on the last hardened netlist, which predates the
+four new pin-level tests).
 
 These pass on both the synthesis netlist and the post-place-and-route netlist in
 the `gl_test` job, which uses Icarus 13. A local run with Icarus 12 reports X on

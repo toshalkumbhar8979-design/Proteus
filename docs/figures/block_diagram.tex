@@ -74,12 +74,12 @@
 % ======================================================= memories (above core)
 \node[unit, minimum width=4.00cm, minimum height=1.60cm, text width=3.70cm] (prog) at (7.00,11.25)
   {{\ttl PROGRAM MEMORY}\\[2pt]
-   128 $\times$ 16 \textperiodcentered{} asynchronous read\\[1pt]
+   256 $\times$ 16 \textperiodcentered{} asynchronous read\\[1pt]
    {\textcolor{quiet}{loaded before the core runs}}};
 
 \node[unit, minimum width=3.40cm, minimum height=1.60cm, text width=3.10cm] (dram) at (12.10,11.25)
   {{\ttl DATA MEMORY}\\[2pt]
-   64 $\times$ 8 \textperiodcentered{} direct or X-indexed\\[1pt]
+   128 $\times$ 8 \textperiodcentered{} direct or X-indexed\\[1pt]
    {\textcolor{quiet}{loader or store}}};
 
 % ================================================================= core (centre)
@@ -91,7 +91,7 @@
   at (15.40,8.26) {one instruction per enabled clock};
 
 \node[coreunit, minimum width=2.55cm, minimum height=2.36cm, text width=2.30cm] (pcstk) at (6.125,6.80)
-  {{\ttl PC + STACK}\\[2pt] pc[6:0]\\ 8-deep return\\ CALL / RET};
+  {{\ttl PC + STACK}\\[2pt] pc[7:0]\\ 16-deep return\\ CALL / RET};
 
 \node[coreunit, minimum width=2.40cm, minimum height=2.36cm, text width=2.15cm] (decode) at (8.85,6.80)
   {{\ttl DECODE}\\[2pt] 5-bit opcode\\ 3-bit subop\\ 1-clock retire};
@@ -130,7 +130,7 @@
 \node[unit, minimum width=4.40cm, minimum height=1.95cm, text width=4.10cm] (capture) at (13.45,2.775)
   {{\ttl CAPTURE BUFFER}\\[2pt]
    32 $\times$ 32 entries\\[1pt]
-   \{timer[7:0], uio\_in, ui\_in\}\\[1pt]
+   \{timer[15:0], uio\_in, ui\_in\}\\[1pt]
    {\textcolor{quiet}{FIFO or roll \textperiodcentered{} status: full, count}}};
 
 % ======================================================================== nets
@@ -147,7 +147,7 @@
 \draw[data] (5.50,8.60) -- (5.50,10.45);
 \draw[data] (6.30,10.45) -- (6.30,8.60);
 \bustick{5.50,9.55}
-\node[sig, anchor=east] at (5.38,9.95) {pc[6:0]};
+\node[sig, anchor=east] at (5.38,9.95) {pc[7:0]};
 \node[sig, anchor=west] at (6.42,9.20) {instr[15:0]};
 
 % core to data memory: one bidirectional port, drawn as a single bus

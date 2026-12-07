@@ -38,7 +38,7 @@
 \renewcommand{\headrulewidth}{0.4pt}
 \renewcommand{\footrulewidth}{0.4pt}
 \fancyhead[L]{\color{proteus}\textbf{PROTEUS-1}\;\textcolor{rule}{|}\;Field-reprogrammable protocol engine}
-\fancyhead[R]{\textcolor{rule}{Datasheet}\;rev.\ 1.0\;\textcolor{rule}{|}\;2026-11-17}
+\fancyhead[R]{\textcolor{rule}{Datasheet}\;rev.\ 1.1\;\textcolor{rule}{|}\;2026-12-07}
 \fancyfoot[L]{\footnotesize\texttt{tt\_um\_proteus}\;\textcolor{rule}{|}\;IHP SG13CMOS5L\;\textcolor{rule}{|}\;32\,MHz}
 \fancyfoot[R]{\footnotesize page \thepage\ of \pageref{LastPage}}
 
@@ -71,7 +71,7 @@
 \begin{tabularx}{\linewidth}{@{}L{0.235\linewidth}L{0.235\linewidth}L{0.235\linewidth}X@{}}
 \toprule
 \textbf{Part number} & \textbf{Process} & \textbf{Allocation} & \textbf{Revision}\\
-\texttt{tt\_um\_proteus} & IHP SG13CMOS5L, 130\,nm & 8 \(\times\) 4 tiles & rev.\ 1.0, 2026-11-17\\
+\texttt{tt\_um\_proteus} & IHP SG13CMOS5L, 130\,nm & 8 \(\times\) 4 tiles & rev.\ 1.1, 2026-12-07\\
 \midrule
 \textbf{Clock} & \textbf{Power, typical} & \textbf{Die} & \textbf{Status}\\
 32\,MHz, single domain & 8.71\,mW at 32\,MHz & 1,724.16 \(\times\) 710.64\,\um & \textbf{Silicon not fabricated}\\
@@ -80,10 +80,11 @@
 \end{center}
 
 \vspace{2pt}
-{\footnotesize\itshape Every number in this document comes from the signed-off
-netlist of run \texttt{43957356626}, commit \texttt{18f08e0}: static timing,
-power and DRC/LVS on the hardened 8 \(\times\) 4 layout. Nothing here has been
-measured on a die.}
+{\footnotesize\itshape Timing, power and DRC/LVS come from the signed-off netlist
+of run \texttt{43957356626}, commit \texttt{18f08e0}; that netlist predates the
+256-word memory, 128-byte data memory, 16-entry stack and capture trigger. The
+current RTL's area is a synthesis estimate (542,450\,\umsq) and needs its own GDS
+run. Nothing here has been measured on a die.}
 
 % ------------------------------------------------------------------ section 1
 \section{Description}
@@ -101,9 +102,20 @@ That determinism is the product. It is what lets bit-banged firmware reach
 76.8\,kbaud with 0.08\,\% error, and what makes a captured waveform reproducible
 in simulation.
 
-The design occupies 38.9\,\% of its granted 8 \(\times\) 4 allocation. The rest
-of the core is fill, decap, tap cells and routing --- the normal headroom a
-routed die carries --- not unused capability.
+The design occupies 54.1\,\% of its granted 8 \(\times\) 4 allocation before
+placement; at the 1.42x placed-to-mapped ratio the last hardened build showed,
+that is about 64\,\% of the core, with the rest left for clock tree, routing and
+timing repair. The extra area carries memory, the deeper stack and the capture
+trigger rather than fill.
+
+\textbf{One image runs at a time.} There is one program counter and program
+memory holds one image, so the part is a UART or an SPI controller or an I2C
+target, not several at once; loading another image halts the core and rewrites
+the array. The capture engine is independent of the CPU: while firmware drives
+pins it samples all sixteen every enabled clock and records changes, so
+generating a waveform and recording it happen in the same run. There are no
+interrupts and a blocking \texttt{WAIT} stalls the CPU, so two protocols in one
+image are interleaved cooperatively in firmware rather than preempting each other.
 
 \begin{figure}[h]
 \centering
@@ -117,9 +129,9 @@ host loader inside the 8 \(\times\) 4 pad ring.}
 
 \begin{itemize}
   \item \textbf{8-bit accumulator CPU} --- \texttt{A}, \texttt{X}, \texttt{Y};
-        7-bit \texttt{PC}; 8-deep circular return stack; \texttt{Z}/\texttt{C}/\texttt{N}
-        flags. Fifteen opcode classes, one clock each.
-  \item \textbf{128 \(\times\) 16 program memory} and \textbf{64 \(\times\) 8 data
+        8-bit \texttt{PC}; 16-deep circular return stack; \texttt{Z}/\texttt{C}/\texttt{N}
+        flags. Sixteen opcode classes, one clock each.
+  \item \textbf{256 \(\times\) 16 program memory} and \textbf{128 \(\times\) 8 data
         memory}, written by the host over the loader port.
   \item \textbf{24 digital pins} --- 8 dedicated inputs, 8 dedicated outputs, and
         8 bidirectional pins with per-bit output enable and per-bit open-drain
@@ -128,8 +140,9 @@ host loader inside the 8 \(\times\) 4 pad ring.}
         \texttt{WAIT\_PIN0/1} on a pin mask, \texttt{WAIT\_EDGE} on any masked change.
   \item \textbf{16-bit cycle counter} with an atomic low/high read pair.
   \item \textbf{32-entry capture buffer} recording
-        \{\texttt{cycle[7:0]}, \texttt{uio\_in}, \texttt{ui\_in}\} on every pin
-        change, in drop-on-full FIFO mode or roll mode (newest 32 edges).
+        \{\texttt{cycle[15:0]}, \texttt{uio\_in}, \texttt{ui\_in}\} on every pin
+        change, in drop-on-full FIFO mode or roll mode (newest 32 edges), with a
+        masked pattern trigger (\texttt{QUAL}) that arms recording on a pin match.
   \item \textbf{CRC helpers} --- CRC-16/USB, one byte per instruction, reproducing
         the published check value \texttt{0xB4C8} for \texttt{"123456789"};
         CRC-5/USB, one bit per instruction.
@@ -216,10 +229,13 @@ Power scales with clock frequency and with how hard firmware drives the pins.
 Die & 1,724.16 \(\times\) 710.64\,\um\\
 Die area & 1,225,260\,\umsq\\
 Core area & 1,208,170\,\umsq\\
-Placed cells & 469,393\,\umsq\\
-Utilisation & 38.9\,\%\\
-Standard cells & 28,191\\
-Sequential cells & 3,734\\
+Mapped (current) & 542,450\,\umsq\\
+\quad of 8 \(\times\) 4 & 54.1\,\%\\
+Placed (last run) & 469,393\,\umsq\\
+\quad utilisation & 38.9\,\%\\
+Placed estimate & \mbox{$\approx$770k\,\umsq} (64\,\%)\\
+Std cells (last run) & 28,191\\
+Seq cells (last run) & 3,734\\
 DRC / LVS / antenna & 0 / 0 / 0\\
 \bottomrule
 \end{tabular}
@@ -229,6 +245,10 @@ DRC / LVS / antenna & 0 / 0 / 0\\
 \includegraphics[width=\linewidth]{images/die.png}\\
 {\footnotesize\itshape Layout rendered from the submitted GDS, 1.72 \(\times\) 0.71\,mm.}
 \end{minipage}
+
+{\footnotesize\itshape ``Current'' is the 256 \(\times\) 16 program, 128 \(\times\) 8
+data, 16-entry stack and capture trigger; the last hardened run predates those
+blocks. Placed estimate uses the 1.42x mapped-to-placed ratio that run measured.}
 
 % ------------------------------------------------------------------ section 5
 \section{AC characteristics}
@@ -266,9 +286,9 @@ timing means the part runs down to DC. On an ECP5-25F FPGA the same RTL closes a
 \toprule
 \textbf{Resource} & \textbf{Size} & \textbf{Address / access}\\
 \midrule
-Program memory & 128 \(\times\) 16 & word \texttt{0x00}--\texttt{0x7F}; host-loaded, volatile\\
-Data memory & 64 \(\times\) 8 & byte \texttt{0x00}--\texttt{0x3F} via \texttt{(X)} or \texttt{(imm)}\\
-Return stack & 8 \(\times\) 8 & managed by \texttt{CALL}/\texttt{RET}; circular\\
+Program memory & 256 \(\times\) 16 & word \texttt{0x00}--\texttt{0xFF}; host-loaded, volatile\\
+Data memory & 128 \(\times\) 8 & byte \texttt{0x00}--\texttt{0x7F} via \texttt{(X)} or \texttt{(imm)}\\
+Return stack & 16 \(\times\) 8 & managed by \texttt{CALL}/\texttt{RET}; circular\\
 Capture buffer & 32 \(\times\) 32 & \texttt{CAP\_POP}, then \texttt{CAP\_UI}/\texttt{UIO}/\texttt{TS}/\texttt{TSH}\\
 Cycle counter & 16 & \texttt{TMR\_LO} latches the high byte, \texttt{TMR\_HI} reads it\\
 CRC-16 / CRC-5 & 16 / 5 & reset to \texttt{0xFFFF} / \texttt{0x1F}\\
@@ -303,11 +323,12 @@ Sixteen bits per instruction: \texttt{opcode[15:11]}, \texttt{subop[10:8]},
 8 & \texttt{ALUX} & the ALU table with \texttt{X} as the operand\\
 9 & \texttt{ALUY} & the ALU table with \texttt{Y} as the operand\\
 10 & \texttt{TIMER} & \texttt{TMR\_LO}, \texttt{TMR\_HI}, \texttt{TMR\_CLR}, \texttt{ID}\\
-11 & \texttt{CAP} & \texttt{CAP\_EN} (FIFO/roll), \texttt{CAP\_POP}, \texttt{CAP\_UI}, \texttt{CAP\_UIO}, \texttt{CAP\_TS}, \texttt{CAP\_TSH}, \texttt{CAP\_STATUS}, \texttt{CAP\_CLR}\\
+11 & \texttt{CAP} & \texttt{CAP\_EN} (FIFO/roll/trigger), \texttt{CAP\_POP}, \texttt{CAP\_UI}, \texttt{CAP\_UIO}, \texttt{CAP\_TS}, \texttt{CAP\_TSH}, \texttt{CAP\_STATUS}, \texttt{CAP\_CLR}\\
 12 & \texttt{CRC} & \texttt{CRC16\_RST/ADD/LO/HI}, \texttt{CRC5\_RST/BIT}, \texttt{CRC5}\\
 13 & \texttt{SER} & \texttt{SER\_LD}, \texttt{SER\_NEXT}, \texttt{SER\_LEVEL}, \texttt{SER\_BUSY}, \texttt{SER\_ONES}, \texttt{SER\_SET}, \texttt{SER\_JK}\\
 14 & \texttt{RX} & \texttt{RX\_RST}, \texttt{RX\_BIT}, \texttt{RX\_ONES}, \texttt{RX\_ERR}\\
-15--31 & reserved & execute as \texttt{NOP}; the assembler rejects them\\
+15 & \texttt{QUAL} & \texttt{QUAL\_MASK}, \texttt{QUAL\_VAL}, \texttt{QUAL\_STAT} --- capture trigger pattern\\
+16--31 & reserved & execute as \texttt{NOP}; the assembler rejects them\\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -333,8 +354,8 @@ while CS\_N is low. Frames are 32 bits, MSB first:
 \textbf{Command} & \textbf{Meaning}\\
 \midrule
 \texttt{0x00} & no operation; also the read-response frame\\
-\texttt{0x01} & write program word: \texttt{prog[address[6:0]]} \(\leftarrow\) \texttt{data}\\
-\texttt{0x02} & write data byte: \texttt{data[address[5:0]]} \(\leftarrow\) \texttt{data[7:0]}\\
+\texttt{0x01} & write program word: \texttt{prog[address[7:0]]} \(\leftarrow\) \texttt{data}\\
+\texttt{0x02} & write data byte: \texttt{data[address[6:0]]} \(\leftarrow\) \texttt{data[7:0]}\\
 \texttt{0x03} & control: \texttt{run} \(\leftarrow\) \texttt{data[0]}; \texttt{run} = 0 resets and holds the core\\
 \texttt{0x04} & latch the program word at \texttt{address} for the next frame's MISO\\
 \bottomrule
@@ -367,7 +388,7 @@ I2C target & \texttt{i2c\_target.s} & same two rates & address \texttt{0x28}\\
 PS/2 device & \texttt{ps2\_device.s} & 10.5\,kHz & \textbf{transmit only}\\
 JTAG master & \texttt{jtag\_idcode.s} & firmware-paced & reads IDCODE, \textbf{no IR scan}\\
 USB framing & \texttt{usb\_data\_tx.s} & 21/22-clock dither & differential J/K, SE0, rate inside 1.5\,\%\\
-Logic analyser & \texttt{capture\_demo.s} & every clock & 32 entries, FIFO or roll\\
+Logic analyser & \texttt{capture\_demo.s} & every clock & 32 entries, FIFO or roll, pattern trigger\\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -393,8 +414,13 @@ Logic analyser & \texttt{capture\_demo.s} & every clock & 32 entries, FIFO or ro
         transceiver, no board pull-up, and the eight bit slots assume a packet
         that needs no stuffed bit.
   \item \textbf{Program memory is volatile} and undefined at power-up; the host
-        must load an image before \texttt{run} = 1.
-  \item \textbf{Opcodes 15--31 are reserved} and execute as \texttt{NOP}. Firmware
+        must load an image before \texttt{run} = 1. One image runs at a time, and
+        changing protocol means stopping and reloading.
+  \item \textbf{No interrupts and no second context.} A blocking \texttt{WAIT}
+        stalls the CPU, so two protocols in one image must be interleaved by
+        firmware and cannot preempt each other. The capture engine is the
+        exception: it keeps sampling independently while the CPU runs.
+  \item \textbf{Opcodes 16--31 are reserved} and execute as \texttt{NOP}. Firmware
         must not use them; the assembler refuses to emit them.
   \item \textbf{Formal verification is bounded} --- 40-cycle BMC plus temporal
         induction over six properties, not full ISA equivalence.
@@ -431,6 +457,7 @@ Apache-2.0.
 \textbf{Revision} & \textbf{Date} & \textbf{Basis}\\
 \midrule
 1.0 & 2026-11-17 & First datasheet; 8 \(\times\) 4 signoff from run \texttt{43957356626}, commit \texttt{18f08e0}\\
+1.1 & 2026-12-07 & 256 \(\times\) 16 program, 128 \(\times\) 8 data, 16-entry stack, capture trigger; area 542,450\,\umsq\\
 \bottomrule
 \end{tabularx}
 \end{center}

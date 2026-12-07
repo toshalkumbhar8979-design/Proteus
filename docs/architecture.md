@@ -23,18 +23,18 @@ therefore be written as a timing diagram.
                                │ program words         │ data bytes
                                ▼                       ▼
                        ┌───────────────┐       ┌───────────────┐
-                       │ 128 x 16      │       │ 64 x 8        │
+                       │ 256 x 16      │       │ 128 x 8       │
                        │ program RAM   │       │ data RAM      │
                        └───────┬───────┘       └───────┬───────┘
                                │ instr                 │ data
                        ┌───────▼───────────────────────▼───────┐
   ui_in[4:0] ─────────►│                                       │
   uio_in[7:0] ────────►│  Proteus-1 core                       │──► uo_out[6:0]
-                       │  A, X, Y, PC[6:0], Z/C/N, 8-deep stack│◄── uio_out[7:0]
+                       │  A, X, Y, PC[7:0], Z/C/N, 16-deep stack│◄── uio_out[7:0]
                        │  ALU, shifts, pin ops, branches       │──► uio_oe[7:0]
                        │  16-bit cycle timer                   │──► uio_od[7:0]
                        │  CRC-16, CRC-5, NRZI line coder       │
-                       │  32 x 32 capture FIFO                 │
+                       │  32 x 32 capture FIFO + trigger       │
                        └───────────────────────────────────────┘
 ```
 
@@ -45,14 +45,14 @@ therefore be written as a timing diagram.
 | State | Width | Reset |
 |---|---|---|
 | `A`, `X`, `Y` | 8 | 0 |
-| `PC` | 7 | 0 |
-| Return stack | 8 x 8, circular | 0 |
-| `SP` | 3 | 0 |
+| `PC` | 8 | 0 |
+| Return stack | 16 x 8, circular | 0 |
+| `SP` | 4 | 0 |
 | `Z`, `C`, `N` | 1 each | 0 |
 | `uo_out`, `uio_out` | 8 each | 0 |
 | `uio_oe`, `uio_od` | 8 each | 0 |
 | Cycle timer | 16 | 0 |
-| Capture pointers/count | 4 + 3 + 3 | 0 |
+| Capture pointers/count | 5 + 5 + 6 | 0 |
 
 Every flop has an explicit reset. The program and data RAM arrays are the only
 state without a hardware reset; the loader writes them before `run` is released.
@@ -65,13 +65,14 @@ loads `PC+1` unless the instruction says otherwise. There is no pipeline and no
 branch penalty. The critical path is therefore:
 
 ```
-PC -> 128:1 instruction mux -> decode -> ALU/next-PC mux -> PC
+PC -> 256:1 instruction mux -> decode -> ALU/next-PC mux -> PC
 ```
 
 This is the path the area report and the future place-and-route run have to
-close at the target clock. The 7-bit PC and a 128-word memory keep the mux
-small; the 256-word experiment was rejected in D-009 because it consumed 56% of
-the nominal tile area before routing.
+close at the target clock. The 8-bit PC doubles the fetch mux, which the 8×4
+allocation absorbs: D-009 rejected 256 words when the budget was 6×4, but the
+current design maps to 542,450 µm², 54% of the 8×4 allocation, and the last
+hardened 8×4 netlist closed timing with 8.90 ns of slow-corner slack (D-032).
 
 ### 3.3 Cycle accounting
 
@@ -122,7 +123,7 @@ atomic 16-bit timestamp without a critical-section dance.
 
 The capture engine samples `{uio_in, ui_in}` every enabled clock while
 `CAP_EN=1`. When the 16-bit vector changes it pushes
-`{timer[7:0], uio_in, ui_in}` into a 32-entry buffer, which is the deepest it can
+`{timer[15:0], uio_in, ui_in}` into a 32-entry buffer, which is the deepest it can
 go and still describe itself in one status byte: full, empty, and a six-bit
 count. Thirty-two edges is a whole I2C or SPI transaction, or a UART byte with
 its framing.
@@ -134,6 +135,16 @@ edges: run the protocol, stop, and drain the window that just happened without
 having armed the capture in advance or known where the interesting edge would
 be. `CAP_STATUS` reports full/empty/count; `CAP_POP` reads the oldest entry and
 advances the pointer in the same cycle.
+
+A 16-bit mask/value qualifier can hold the engine off until the pins match. It
+is a trigger, not a filter: `CAP_EN` with `imm[2]=1` arms it, the first sample
+whose masked vector equals `qual_val` starts recording, and that trigger sample
+is seeded into the edge detector rather than pushed. `QUAL_MASK`/`QUAL_VAL`
+write the two bytes of each 16-bit word from `A`, and `QUAL_STAT` reads
+`{fired, armed}` back. `CAP_CLR` re-arms the trigger, so a buffer can be reused
+without rewriting the pattern. The use case is a protocol frame: arm the scope
+on the chip-select and command byte, and the buffer holds the transaction that
+follows instead of whatever happened before it.
 
 ### 3.7 Protocol helpers
 
@@ -205,15 +216,20 @@ leave them static while the CPU is running if the firmware uses them.
 | 256 x 16 program, 64 x 8 data | 420,028 µm² | 56% | rejected (D-009) |
 | 128 x 16 program, 64 x 8 data | 257,363 µm² | 34% | **selected** |
 
-The table records the program-memory decision as it was measured (D-009). The
-current design, with the 32-entry capture buffer, the CRC registers and the line
-coder, maps to 309,183 µm², which is 31% of the 8×4 allocation.
+The table records the program-memory decision as it was measured (D-009), when
+the budget was 6×4. At 8×4 that trade-off was revisited (D-032): doubling the
+array to 256 words adds 162k µm², and the current design — 256 x 16 program,
+128 x 8 data, a 16-entry stack, the 32-entry capture buffer with its trigger,
+the CRC registers and the line coder — maps to 542,450 µm², 54% of the 8×4
+allocation. At the 1.42x placed-to-mapped ratio the last hardened build showed,
+that is about 770k µm² of placed cells, 64% of the core.
 
-The 128-word build leaves room for clock-tree buffers, routing, and the
-inevitable timing repair. The trade-off is code size; each protocol demo is
-loaded separately, and macros/the assembler keep the sources compact. A future
-revision can use the IHP SRAM macro for a larger program memory, but only after
-the LibreLane macro placement/power/LVS flow is verified (see D-006).
+The 128-word build was the right answer for 6×4 and is kept as the measured
+history. The 256-word build removes the code-size ceiling that forced every
+protocol demo into a separate image; a whole protocol pair or a bridge now fits
+in one image. A future revision can still use the IHP SRAM macro for a larger
+program memory, but only after the LibreLane macro placement/power/LVS flow is
+verified (see D-006).
 
 ## 6. Why this is not just another 8-bit CPU
 
@@ -251,21 +267,25 @@ The local Yosys/ABC area run does not include place-and-route parasitics. The
 Tiny Tapeout GDS action is the authority for the final timing and precheck, and
 the 32 MHz build passed it: slow-corner setup slack is +8.90 ns with 0 violating
 paths, and the signed-off 8×4 netlist uses 469,393 µm² of placed cells in a
-1,208,170 µm² core, 38.9% utilisation. `src/config.json`
+1,208,170 µm² core, 38.9% utilisation. That run predates the 256-word memory,
+the 16-entry stack and the trigger; the current synthesis is 542,450 µm² and
+needs its own hardening run before its placed area is quoted as measured.
+`src/config.json`
 and `info.yaml` declare 31.25 ns / 32 MHz; do not raise the clock without a new
 hardened timing run and a fresh protocol-rate check.
 
 ## 8. Risks and limitations
 
-- 128 instruction words is a real constraint. Multi-protocol firmware has to be
-  split into separate images or written with macros.
+- 256 instruction words is still a finite budget: a complete protocol stack
+  fits, but a multi-protocol application still has to choose what to leave out.
+  The previous 128-word build forced every demo into a separate image.
 - The loader is write-only except for program readback; there is no data-memory
   readback command. Firmware can report data on pins.
 - The capture FIFO is 32 entries with 16-bit timestamps; it is for bursts, not
   long traces.
 - No interrupts. A blocking `WAIT_PIN` stalls the CPU; concurrent protocols
   require interleaving by hand.
-- No SRAM macro. The flop-based program memory is the largest block at 162k µm²,
+- No SRAM macro. The flop-based program memory is the largest block at 324k µm²,
   and the reason a future revision would need the SRAM flow rather than more
   tiles: 8x4 is already the declared allocation.
 - The I2C examples require external pull-ups and a shared ground, as any I2C bus

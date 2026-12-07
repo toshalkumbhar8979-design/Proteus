@@ -22,16 +22,16 @@ loader, the capture FIFO — exists to make that argument usable and checkable.
 
 | Block | Implementation |
 |---|---|
-| Core | 8-bit single-cycle CPU, `A`/`X`/`Y`, 7-bit `PC`, 8-deep return stack, `Z`/`C`/`N` |
-| Program | 128 × 16 asynchronous-read RAM, host write port |
-| Data | 64 × 8 RAM, direct and `X`-indexed |
+| Core | 8-bit single-cycle CPU, `A`/`X`/`Y`, 8-bit `PC`, 16-deep return stack, `Z`/`C`/`N` |
+| Program | 256 × 16 asynchronous-read RAM, host write port |
+| Data | 128 × 8 RAM, direct and `X`-indexed |
 | Pins | 8 in, 8 out, 8 bidir with per-bit output enable and open-drain |
 | Timing | 16-bit free-running cycle counter; `WAIT`, `WAIT_PIN`, `WAIT_EDGE` |
 | Capture | 32 × 32 FIFO of `{timer[15:0], uio_in, ui_in}` on pin changes |
 | Host port | SPI mode-0 loader, 32-bit frames, program readback |
 | Helpers | CRC-16/USB per byte, CRC-5/USB per bit, NRZI + bit-stuffing serialiser with its receiver, and the differential J/K mapper, for about 4.2k µm² |
 
-The ISA has fifteen instruction classes and 120 defined encodings. The encoding is
+The ISA has sixteen instruction classes and 128 defined encodings. The encoding is
 regular enough for a small decoder and readable enough for hand-written
 firmware. The complete reference is in [`isa.md`](isa.md).
 
@@ -92,15 +92,15 @@ hard part of either role.
 The verification story is the part most likely to decide a close competition.
 Proteus-1 uses three independent layers:
 
-1. **Directed cocotb tests through the loader.** Twenty-four tests drive real
+1. **Directed cocotb tests through the loader.** Thirty-one tests drive real
    frames, real pin waveforms, and real bus models. They check what a scope
    would see, not internal signals.
 2. **Exhaustive and randomized RTL/ISS lock-step.** Every opcode/subop pair in
-   the 12 x 8 encoding space runs on both models for 30 clocks, then a generated
-   program containing all fifteen opcode classes runs for 1,000 enabled clocks.
+   the 16 x 8 encoding space runs on both models for 30 clocks, then a generated
+   program containing all sixteen opcode classes runs for 1,000 enabled clocks.
    After every clock, every architectural register must match the Python model.
    A mismatch prints the instruction, PC, and the first differing state.
-3. **Toolchain unit tests.** Eight tests cover all 120 encodings, every mnemonic,
+3. **Toolchain unit tests.** Nine tests cover all 128 encodings, every mnemonic,
    directives, assembler errors, ISS arithmetic, exact `WAIT` semantics, and
    stack behaviour.
 4. **Formal properties.** Six invariants are proven with yosys SAT, each as a
@@ -115,12 +115,14 @@ Proteus-1 uses three independent layers:
    flip-flops (2%), and 65.9 MHz against the 32 MHz target. That proves the RTL
    is portable and has margin, though it is not a hardware run.
 
-Synthesis with the IHP `typ_1p20V_25C` library maps to **309,183 µm²**, 31% of
-the nominal 8×4 tile area, with no latches and no multiply/divide cells. The
-256-word program memory was measured at 56% of a 6×4 tile set and rejected; the
-trade-off is documented rather than hidden. That mapped figure includes the
-32-entry capture buffer, the CRC registers and the line coder, so it is the
-current design and not the earlier 128-word baseline.
+Synthesis with the IHP `typ_1p20V_25C` library maps to **542,450 µm²**, 54% of
+the nominal 8×4 tile area, with no latches and no multiply/divide cells. That
+figure includes the 256-word program memory, the 128-byte data memory, the
+16-entry stack, the triggered 32-entry capture buffer, the CRC registers and the
+line coder, so it is the current design. D-009 had rejected 256 words when the
+budget was 6×4; at 8×4 the larger memory is what the allocation is for, and the
+placed-area estimate is about 64% of the core at the ratio the last hardened
+build showed. The trade-off is documented rather than hidden.
 
 The hardened figures below are from the signed-off **8×4** build of the current
 RTL, so they include the 32-entry capture buffer, the CRC registers, the line
@@ -154,17 +156,18 @@ not things the report pretends are done.
   model, and the co-simulation compares every register every cycle.
 - **The architecture has a point of view.** Exact cycle costs and open-drain
   pins are the design, not features bolted on.
-- **It is honest.** The area trade-off, the missing PnR, and the untested SPI
-  modes are all written down. Judges can trust the claims that are made.
+- **It is honest.** The area trade-off, the missing silicon, and the untested
+  SPI modes are all written down. Judges can trust the claims that are made.
 
 ## What comes next
 
-With an 8×4 allocation or a verified SRAM macro, the first upgrade is a larger
-program memory (512 words) so multi-protocol firmware fits in one image. The
-second is a second context or core for concurrent protocols. The third is
-hardware assistance for the stretch protocols: a Manchester encoder/decoder and
-CRC for low-speed USB and 10BASE-T, and a CAN frame filter. None of these are
-claimed today.
+The 256-word program memory is now in the design (D-032), which is what lets a
+multi-protocol image fit; a verified SRAM macro is the next step if 512 words
+are ever needed. The next capability step is a second context or core for truly
+concurrent protocols — the current single core can interleave slow protocols but
+cannot preempt a blocking wait. After that, hardware assistance for the stretch
+protocols: a Manchester encoder/decoder and CRC for low-speed USB and 10BASE-T,
+and a CAN frame filter. None of these are claimed today.
 
 ## How AI was used
 
@@ -178,8 +181,8 @@ the author's.
 ## Reproduce it
 
 ```sh
-cd test && make -B                              # 24 RTL tests
-python3 -m pytest -q tools/test_isa.py          # 7 toolchain tests
+cd test && make -B                              # 31 RTL tests
+python3 -m pytest -q tools/test_isa.py          # 9 toolchain tests
 ./scripts/build_programs.sh                     # all example images
 ./scripts/formal.sh                             # 6 proven invariants
 ./scripts/synth_fpga.sh                         # ECP5 map, place, route, Fmax

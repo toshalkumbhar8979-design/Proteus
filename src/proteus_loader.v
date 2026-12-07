@@ -38,7 +38,7 @@ module proteus_loader (
     input  wire [15:0] cfg_rdata,
 
     output reg         data_we,
-    output reg  [5:0]  data_waddr,
+    output reg  [6:0]  data_waddr,
     output reg  [7:0]  data_wdata,
 
     output wire        busy
@@ -91,7 +91,7 @@ module proteus_loader (
       prog_wdata   <= 16'b0;
       cfg_raddr    <= 8'b0;
       data_we      <= 1'b0;
-      data_waddr   <= 6'b0;
+      data_waddr   <= 7'b0;
       data_wdata   <= 8'b0;
     end else begin
       // One-cycle write pulses.
@@ -137,7 +137,7 @@ module proteus_loader (
               end
               8'h02: begin
                 data_we    <= 1'b1;
-                data_waddr <= addr[5:0];
+                data_waddr <= addr[6:0];
                 data_wdata <= dat[7:0];
               end
               8'h03: begin

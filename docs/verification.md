@@ -19,8 +19,8 @@ Proteus-1 is verified at three levels:
    without a simulator, so a broken tool cannot hide behind a passing RTL test.
 
 The randomized program is generated from the ISA encoder, not from hand-written
-hex, and contains all fifteen opcode classes. The opcode sweep is exhaustive over
-the 14 x 8 encoding space, including subops that ISA v1 leaves unused.
+hex, and contains all sixteen opcode classes. The opcode sweep is exhaustive over
+the 16 x 8 encoding space, including subops that ISA v1.1 leaves unused.
 
 ## 2. Results
 
@@ -28,8 +28,8 @@ Environment: Icarus Verilog 12.0, cocotb 2.0.1, Python 3.13, Yosys 0.65,
 Verilator 5.046, IHP-Open-PDK `2bbec75`.
 
 ```
-TESTS=26 PASS=26 FAIL=0 SKIP=0
-TOTAL SIM TIME=4,033,620 ns
+TESTS=31 PASS=31 FAIL=0 SKIP=0
+TOTAL SIM TIME=5,933,840 ns
 ```
 
 | Test | Stimulus | What it proves |
@@ -37,6 +37,10 @@ TOTAL SIM TIME=4,033,620 ns
 | `test_reset` | `rst_n` low, then release | `uo_out`, `uio_out`, `uio_oe` are driven to 0; no floating outputs |
 | `test_loader_readback` | Load `selftest_basic`, read first and last words with command `0x04` | 32-bit frame framing, write port, pipelined MISO readback |
 | `test_selftest_basic` | Run the self-test image | Exact output sequence `55 AA 07 C3 03 04 11 91 90 10 A1`: ALU, direct/indexed memory, bit ops, loop, timer signature |
+| `test_program_high_half` | `JMP`/`CALL`/`RET` at `0xF0`–`0xFD`, loaded through the real frame interface | Fetch, call and return above the old 128-word boundary; readback at `0xFD` also proves loader address bit 7 reaches the memory |
+| `test_data_high_byte` | `.data .org 127` loaded by the host, then `LD A, (127)` | Data address bit 6 crosses both the loader and the core's direct-address path |
+| `test_stack_depth_16` | Nine nested `CALL`s, unwound by nine `RET`s | All nine return addresses survive; the old 8-entry stack wrapped at depth 9 and returned to the wrong place |
+| `test_capture_trigger` | Mask/value select `ui[2]`; edges before the match, one edge after, then the release pin | Pre-trigger edges are not recorded, the match itself is not recorded, the post-match edge is, and `QUAL_STAT` reports fired with armed clear |
 | `test_wait_timing` | `WAIT 10`, `WAIT 20` | Edge-to-edge deltas are exactly 11 and 21 clocks, including the instruction after the wait |
 | `test_timer_cosim` | Directed `TMR_CLR`, `TMR_LO`/`TMR_HI`, and two waits past 255 cycles | Timer clear, atomic high-byte latch, increment while running/halted; every clock compared to the ISS |
 | `test_uart_tx` | Run `uart_tx.s`, decode `uo_out[7]` at 417 cycles/bit | 8N1 framing, start/stop bits, LSB-first data `P1\n`, exact baud period |
@@ -59,7 +63,7 @@ TOTAL SIM TIME=4,033,620 ns
 | `test_usb_line_code` | `SER_LD 0xFF`, then `SER_NEXT` with a bit strobe on `uo[7]` | The emitted level sequence is bit-for-bit the NRZI + stuffing sequence an independent reference produces, including the stuffed 0 after six ones |
 | `test_nrzi_receive` | A reference encoder drives the line; `RX_BIT` samples it over a handshake pin | Three bytes decode back exactly, the stuffed zero produces no data bit, and seven ones with no stuffed zero raise the sticky violation latch |
 | `test_usb_data_packet` | `usb_data_tx.s` sends SYNC, PID DATA0, two payload bytes and CRC-16/USB differentially on D-/D+; the pair and the bit strobe are sampled every clock | The decoded bytes equal `{0x80, 0xC3, 0x11, 0x22}` plus the CRC the reference computes; every bit time is 21 or 22 clocks with both lengths present (the dither), the packet average is inside ±1.5% of 1.5 Mbit/s, both lines are driven for every bit, SE0 appears after the CRC, and the bus returns to J |
-| `test_opcode_sweep` | Every opcode/subop pair, fixed preamble, 30-cycle window | All 120 encodings execute identically on RTL and ISS |
+| `test_opcode_sweep` | Every opcode/subop pair, fixed preamble, 30-cycle window | All 128 encodings execute identically on RTL and ISS |
 | `test_random_cosim` | 48-instruction random program, 1,000 enabled clocks | Full architectural lock-step against the ISS after every clock |
 
 The protocol tests use real timing relationships: UART at 417 cycles/bit, SPI
@@ -69,10 +73,10 @@ for ACKs. They are not unit tests of isolated combinational blocks.
 ### Toolchain tests
 
 ```
-7 passed
+9 passed
 ```
 
-These cover encode/decode round-trip for all 120 defined encodings, every
+These cover encode/decode round-trip for all 128 defined encodings, every
 assembler mnemonic, directives and data layout, assembler error handling, ISS
 arithmetic/memory, exact `WAIT` semantics, and `DJNZ`/stack behaviour.
 
@@ -83,18 +87,23 @@ Yosys with the IHP SG13CMOS5L `typ_1p20V_25C` liberty, `abc` mapping, and
 
 | Metric | Value |
 |---|---:|
-| Mapped cell area | 330,620 µm² |
+| Mapped cell area | 542,450 µm² |
 | Nominal 8×4 tile area | 1,001,920 µm² (32 × 202 × 155 µm) |
-| Fraction of nominal 8×4 area | 33.0% |
-| Fraction of a 6×4 tile set (751,440 µm²) | 44.0% |
-| Sequential cells | 195,759 µm² (59.2%) |
-| Program RAM | 162k µm² (63% of the design) |
+| Fraction of nominal 8×4 area | 54.1% |
+| Sequential cells | 326,510 µm² (60.2%) |
+| Program RAM | 324k µm² (60% of the design) |
 | Latches inferred | 0 |
 | Multiply/divide cells | 0 |
 
-The 256-word variant was measured at 420,028 µm² (56%) and rejected as too
-large a tapeout risk. The 128-word build leaves the remaining area for
-clock-tree buffers, routing, and timing repair.
+D-009 measured a 256-word variant at 420,028 µm² when the budget was 6×4 and
+rejected it as too large a tapeout risk. At 8×4 the same trade-off is different:
+the design is now 256 x 16 program, 128 x 8 data, a 16-entry stack and a
+triggered 32-entry capture engine, and it maps to 542,450 µm², 54.1% of the
+allocation. At the 1.42x placed-to-mapped ratio the last hardened build showed,
+that is about 770k µm² of placed cells (64% of the core), which still leaves the
+clock tree, routing and timing repair room. The placed figure is an estimate
+until this RTL has its own GDS run; the 469,393 µm² in §4 is the measured
+result for the pre-change commit and is labelled as such.
 
 Verilator `-Wall` reports one warning: the `N` flag is not consumed by any
 branch in ISA v1. It is architectural state, visible to the ISS and to future
@@ -102,10 +111,11 @@ instructions, so the warning is intentional rather than suppressed.
 
 ## 4. Hardened build
 
-> **These numbers predate the capture-timestamp and differential-USB change.**
-> They describe commit `18f08e0`, which is the RTL that was hardened; the current
-> `main` adds 256 capture flops and the `SER_JK` helper, so it needs its own run
-> before any of the figures below are quoted as current again.
+> **These numbers predate the 256-word memory, 128-byte data memory, 16-entry
+> stack and capture trigger.** They describe commit `18f08e0`, which is the RTL
+> that was hardened; the current `main` adds those blocks plus the 16-bit
+> capture timestamp and the `SER_JK` helper, so it needs its own run before any of
+> the figures below are quoted as current again.
 >
 > The numbers in this section come from the **8×4** hardening of commit `18f08e0`,
 > which is the design that includes the 32-entry capture buffer, the CRC
@@ -129,14 +139,16 @@ synthesis figure is only an estimate of them.
 | DRC errors | 0 |
 | LVS errors | 0 |
 | Antenna, power-grid violations | 0 / 0 |
-| Gate-level tests | 23/23 pin-level pass; 3 white-box tests skipped by design |
+| Gate-level tests | 23/23 pin-level pass; 3 white-box tests skipped by design. The current RTL adds four pin-level tests, so the next hardened build will run 28 |
 
 The worst path that broke the 48 MHz run needed 25.0 ns. At the declared 31.25 ns
 period the slow corner reports 8.89 ns of margin on the 8×4 build, which is more
 than the 6×4 build had (6.10 ns) even with the larger capture buffer and the two
 helper opcodes: the extra tile row gave the placer room to spread the logic.
 Area is not the constraint either — of the 1,208,170 µm² core, 469,393 µm² is
-standard-cell logic and the rest is fill, decap and the pad ring.
+standard-cell logic and the rest is fill, decap and the pad ring. The current
+RTL maps to 542,450 µm², so this is still true; it is the reason the memory and
+trigger were affordable at 8×4 rather than deferred.
 
 OpenROAD reports three classes of non-timing violations on this build, recorded
 here rather than rounded away: 41 max-slew and 2 max-cap reports at the slow
@@ -153,11 +165,15 @@ at `https://toshalkumbhar8979-design.github.io/Proteus/`.
 ### Gate-level tests
 
 The `GATES=yes` path runs the same cocotb suite against a flattened netlist.
-Three co-simulation tests read named core registers and are skipped there; the other 21 drive real pins. The counts below are from the last hardened netlist, which predates the three tests added since; all three are pin-level and will run at gate level with the next hardening. They pass on **both** the synthesis netlist and the
-post-place-and-route netlist, using the Icarus 13 build the action ships:
+Three co-simulation tests read named core registers and are skipped there; the
+rest drive real pins. The counts below are from the last hardened netlist (26
+tests: 23 pin-level, 3 skipped). The current RTL has 31 tests; its four new
+tests are pin-level, so the next hardening will exercise 28. They pass on
+**both** the synthesis netlist and the post-place-and-route netlist, using the
+Icarus 13 build the action ships:
 
 ```
-GATES=yes: 18 passed, 3 skipped, 0 failed
+GATES=yes: 23 passed, 3 skipped, 0 failed
 ```
 
 ## 5. Formal properties
@@ -177,6 +193,9 @@ pc_freeze  PASS   the PC does not move while the core is disabled
  stack     PASS   CALL pushes PC+1 and RET restores exactly that address
 ```
 
+This table is the 2026-12-07 re-run on the D-032 RTL; the same six properties
+and the combined proof were previously run on the 128-word build.
+
 These are the properties the firmware and the host loader depend on. `pc_freeze`
 is what makes host reprogramming safe: `en` is low for the whole time `CFG_CS_N`
 is asserted, so a frame cannot race a fetch. `loader` is what makes back-to-back
@@ -195,9 +214,9 @@ compares the PC with itself a cycle earlier and looks like a violation whenever
 the core is enabled. The capture bound likewise only holds after reset has been
 observed. The `stack` property produced the same class of mistake twice: it
 sampled `stack[$past(sp) - 1]`, which indexes with `sp` from two cycles back,
-and it compared a full byte against a `PROG_AW`-bit PC without the truncation
-`RET` performs. In all three cases the assertion was corrected and the RTL was
-left alone.
+and, in the 7-bit build, it compared a full byte against a PC that `RET`
+truncated. In all three cases the assertion was corrected and the RTL was left
+alone. With the 8-bit PC the RET comparison is whole-byte and the mask is gone.
 
 Second, the proof is not exhaustive: it covers the listed invariants with free
 inputs, but it does not prove ISA equivalence, branch reachability, or liveness.

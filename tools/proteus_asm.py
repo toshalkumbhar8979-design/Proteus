@@ -31,6 +31,7 @@ from proteus_isa import (
     OP_BRANCH,
     OP_CAP,
     OP_CRC,
+    OP_QUAL,
     OP_RX,
     OP_SER,
     OP_IO,
@@ -43,8 +44,8 @@ from proteus_isa import (
     encode,
 )
 
-PROG_WORDS = 128
-DATA_BYTES = 64
+PROG_WORDS = 256
+DATA_BYTES = 128
 
 
 class AsmError(Exception):
@@ -254,7 +255,7 @@ def encode_instruction(op: str, args: list[str], symbols: dict[str, int], lineno
         if src.upper() == "(X)":
             return encode(OP_LOAD, 3, 0)
         if src.startswith("(") and src.endswith(")"):
-            return encode(OP_LOAD, 5, check_range(eval_expr(src[1:-1], symbols, lineno), 0, 63, "data address", lineno))
+            return encode(OP_LOAD, 5, check_range(eval_expr(src[1:-1], symbols, lineno), 0, DATA_BYTES - 1, "data address", lineno))
         raise AsmError(lineno, "LD source must be (X) or (address)")
 
     if m == "ST":
@@ -265,7 +266,7 @@ def encode_instruction(op: str, args: list[str], symbols: dict[str, int], lineno
         if dst.upper() == "(X)":
             return encode(OP_LOAD, 4, 0)
         if dst.startswith("(") and dst.endswith(")"):
-            return encode(OP_LOAD, 6, check_range(eval_expr(dst[1:-1], symbols, lineno), 0, 63, "data address", lineno))
+            return encode(OP_LOAD, 6, check_range(eval_expr(dst[1:-1], symbols, lineno), 0, DATA_BYTES - 1, "data address", lineno))
         raise AsmError(lineno, "ST destination must be (X) or (address)")
 
     if m in {"TFR", "MOV"}:
@@ -434,6 +435,19 @@ def encode_instruction(op: str, args: list[str], symbols: dict[str, int], lineno
     if m in rx_subs:
         want(0)
         return encode(OP_RX, rx_subs[m], 0)
+
+    # Capture trigger qualifier. A 16-bit pattern is written one byte at a time:
+    # the immediate selects the low or high byte and A carries the data, so the
+    # instruction needs no second operand field.
+    if m in {"QUAL_MASK", "QUAL_VAL"}:
+        want(1)
+        half = expr(0)
+        if half not in (0, 1):
+            raise AsmError(lineno, f"{m} takes 0 (low byte) or 1 (high byte)")
+        return encode(OP_QUAL, 0 if m == "QUAL_MASK" else 1, half)
+    if m == "QUAL_STAT":
+        want(0)
+        return encode(OP_QUAL, 2, 0)
 
     raise AsmError(lineno, f"unknown mnemonic {op!r}")
 

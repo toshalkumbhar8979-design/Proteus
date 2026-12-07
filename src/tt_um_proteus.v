@@ -39,23 +39,23 @@ module tt_um_proteus (
   wire [7:0]  prog_waddr;
   wire [15:0] prog_wdata;
   wire [7:0]  cfg_raddr;
-  wire [6:0]  pc;
+  wire [7:0]  pc;
   wire [15:0] instr;
 
   wire        loader_data_we;
-  wire [5:0]  loader_data_waddr;
+  wire [6:0]  loader_data_waddr;
   wire [7:0]  loader_data_wdata;
   wire        core_data_we;
-  wire [5:0]  core_data_waddr;
+  wire [6:0]  core_data_waddr;
   wire [7:0]  core_data_wdata;
-  wire [5:0]  data_raddr;
+  wire [6:0]  data_raddr;
   wire [7:0]  data_rdata;
 
   // The loader and the core never write in the same cycle (the CPU is held
   // while CS_N is low), but they are separate ports; mux them so there is one
   // driver on the RAM.
   wire        ram_data_we    = loader_data_we | core_data_we;
-  wire [5:0]  ram_data_waddr = loader_data_we ? loader_data_waddr : core_data_waddr;
+  wire [6:0]  ram_data_waddr = loader_data_we ? loader_data_waddr : core_data_waddr;
   wire [7:0]  ram_data_wdata = loader_data_we ? loader_data_wdata : core_data_wdata;
 
   wire [7:0]  cpu_uo;
@@ -66,7 +66,7 @@ module tt_um_proteus (
   // While the host owns the configuration port, the program RAM read port is
   // routed to the loader for readback. The CPU is halted, so its fetch address
   // is irrelevant.
-  wire [6:0] prog_raddr = cfg_busy ? cfg_raddr[6:0] : pc;
+  wire [7:0] prog_raddr = cfg_busy ? cfg_raddr : pc;
 
   proteus_loader u_loader (
       .clk        (clk),
@@ -88,19 +88,19 @@ module tt_um_proteus (
   );
 
   proteus_prog_ram #(
-      .AW(7),
+      .AW(8),
       .DW(16)
   ) u_prog_ram (
       .clk   (clk),
       .we    (prog_we),
-      .waddr (prog_waddr[6:0]),
+      .waddr (prog_waddr),
       .wdata (prog_wdata),
       .raddr (prog_raddr),
       .rdata (instr)
   );
 
   proteus_data_ram #(
-      .AW(6),
+      .AW(7),
       .DW(8)
   ) u_data_ram (
       .clk   (clk),
@@ -112,8 +112,8 @@ module tt_um_proteus (
   );
 
   proteus_core #(
-      .PROG_AW(7),
-      .DATA_AW(6)
+      .PROG_AW(8),
+      .DATA_AW(7)
   ) u_core (
       .clk       (clk),
       .rst_n     (rst_n && run),
@@ -143,9 +143,9 @@ module tt_um_proteus (
   assign uio_oe  = (run && !cfg_busy) ?
                    (cpu_uio_oe & ~(cpu_uio & cpu_uio_od)) : 8'b0;
 
-  // The loader address is 8 bits on the wire; the 128-word memory uses 7.
-  // Consume the unused MSBs so lint does not report them as dangling.
-  wire _unused = &{ena, prog_waddr[7], cfg_raddr[7], 1'b0};
+  // The loader and program memory both use the full 8-bit address now, so only
+  // ena is left to consume for lint.
+  wire _unused = &{ena, 1'b0};
 
 `ifdef FORMAL
   // Formal-only: with the CPU stopped and no frame in progress, every output

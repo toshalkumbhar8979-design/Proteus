@@ -1,4 +1,4 @@
-# Proteus-1 Instruction Set Architecture (v1.0)
+# Proteus-1 Instruction Set Architecture (v1.1)
 
 Status: **normative for RTL, assembler, and ISS.** If this document and the RTL
 disagree, that is a bug; fix one of them in the same commit.
@@ -10,11 +10,11 @@ disagree, that is a bug; fix one of them in the same commit.
 | `A` accumulator | 8 bits | Main data register |
 | `X` index | 8 bits | Data memory index, loop counter, second operand |
 | `Y` index | 8 bits | Loop counter (`DJNZ`), second operand |
-| `PC` | 7 bits | 128 instruction words |
-| Return stack | 8 × 8 bits | Circular; `CALL` pushes `PC+1`, `RET` pops |
+| `PC` | 8 bits | 256 instruction words |
+| Return stack | 16 × 8 bits | Circular; `CALL` pushes `PC+1`, `RET` pops |
 | Flags | `Z`, `C`, `N` | Zero, carry/borrow, negative (bit 7) |
-| Program memory | 128 × 16 bits | Loaded by host; 7-bit address |
-| Data memory | 64 × 8 bits | Byte-addressed; `X[5:0]` or direct `imm[5:0]` |
+| Program memory | 256 × 16 bits | Loaded by host; 8-bit address |
+| Data memory | 128 × 8 bits | Byte-addressed; `X[6:0]` or direct `imm[6:0]` |
 | Cycle counter | 16 bits | Free-running when the core is enabled |
 | Capture | 32 × 32 bits | `{cycle[15:0], uio_in[7:0], ui_in[7:0]}` |
 
@@ -22,9 +22,9 @@ All ordinary instructions retire in **one enabled clock**. The only instructions
 that hold `PC` are `WAIT`, `WAIT_PIN0/1`, `WAIT_EDGE`, and `HALT`.
 
 The CPU is held in reset while the host loader's `run` bit is 0. Releasing
-`run` starts execution at `PC = 0`. The program counter is 7 bits wide, so a
-sequential fetch from address 127 wraps to 0. Branch and call targets use
-`imm[6:0]`; the assembler rejects programs that need more than 128 words.
+`run` starts execution at `PC = 0`. The program counter is 8 bits wide, so a
+sequential fetch from address 255 wraps to 0. Branch and call targets use the
+whole `imm[7:0]`; the assembler rejects programs that need more than 256 words.
 
 ## 2. Instruction encoding
 
@@ -83,10 +83,10 @@ All except `SWAP`, `INC`, and `DEC` update `C`. All update `Z` and `N`.
 | 0 | `LDI A, imm` | `A ← imm` |
 | 1 | `LDI X, imm` | `X ← imm` |
 | 2 | `LDI Y, imm` | `Y ← imm` |
-| 3 | `LD A, (X)` | `A ← data[X[5:0]]` |
-| 4 | `ST (X), A` | `data[X[5:0]] ← A` |
-| 5 | `LD A, (imm)` | `A ← data[imm[5:0]]` |
-| 6 | `ST (imm), A` | `data[imm[5:0]] ← A` |
+| 3 | `LD A, (X)` | `A ← data[X[6:0]]` |
+| 4 | `ST (X), A` | `data[X[6:0]] ← A` |
+| 5 | `LD A, (imm)` | `A ← data[imm[6:0]]` |
+| 6 | `ST (imm), A` | `data[imm[6:0]] ← A` |
 | 7 | `TFR` | register move selected by `imm[2:0]`, see below |
 
 `TFR` codes:
@@ -128,18 +128,18 @@ implements a wired-AND/open-drain pin without external direction juggling.
 
 | sub | Mnemonic | Operation |
 |---|---|---|
-| 0 | `JMP imm` | `PC ← imm[6:0]` |
-| 1 | `JZ imm` | if `Z`, `PC ← imm[6:0]`, else `PC ← PC+1` |
-| 2 | `JNZ imm` | if `!Z`, `PC ← imm[6:0]` |
-| 3 | `JC imm` | if `C`, `PC ← imm[6:0]` |
-| 4 | `JNC imm` | if `!C`, `PC ← imm[6:0]` |
-| 5 | `CALL imm` | push `PC+1`; `PC ← imm[6:0]` |
-| 6 | `RET` | pop `PC[6:0]` |
-| 7 | `DJNZ Y, imm` | `Y ← Y-1`; if `Y != 0`, `PC ← imm[6:0]`, else `PC ← PC+1` |
+| 0 | `JMP imm` | `PC ← imm[7:0]` |
+| 1 | `JZ imm` | if `Z`, `PC ← imm[7:0]`, else `PC ← PC+1` |
+| 2 | `JNZ imm` | if `!Z`, `PC ← imm[7:0]` |
+| 3 | `JC imm` | if `C`, `PC ← imm[7:0]` |
+| 4 | `JNC imm` | if `!C`, `PC ← imm[7:0]` |
+| 5 | `CALL imm` | push `PC+1`; `PC ← imm[7:0]` |
+| 6 | `RET` | pop `PC[7:0]` |
+| 7 | `DJNZ Y, imm` | `Y ← Y-1`; if `Y != 0`, `PC ← imm[7:0]`, else `PC ← PC+1` |
 
 All branches retire in one clock. `DJNZ` updates `Z` and `N` from the new `Y`;
-`C` is unchanged. The return stack is circular and 8 entries deep; overflow
-wraps. Firmware should keep call depth ≤ 8.
+`C` is unchanged. The return stack is circular and 16 entries deep; overflow
+wraps. Firmware should keep call depth ≤ 16.
 
 ### 3.6 `TIME` — delays and pin waits (`opcode = 5`)
 
@@ -221,13 +221,13 @@ increments once per enabled clock. It is cleared by core reset and `TMR_CLR`.
 
 | sub | Mnemonic | Operation |
 |---|---|---|
-| 0 | `CAP_EN imm` | `cap_en ← imm[0]`; roll mode ← `imm[1]`; enabling resets the edge detector |
+| 0 | `CAP_EN imm` | `cap_en ← imm[0]`; roll mode ← `imm[1]`; trigger mode ← `imm[2]`; enabling resets the edge detector and arms the trigger |
 | 1 | `CAP_POP` | `cap_rd ← oldest entry`; advance read pointer |
 | 2 | `CAP_UI` | `A ← cap_rd[7:0]` (ui_in byte) |
 | 3 | `CAP_UIO` | `A ← cap_rd[15:8]` (uio_in byte) |
 | 4 | `CAP_TS` | `A ← cap_rd[23:16]` (timestamp low byte) |
 | 5 | `CAP_STATUS` | `A ← {full, empty, count[5:0]}` |
-| 6 | `CAP_CLR` | clear FIFO, pointers, and `cap_rd` |
+| 6 | `CAP_CLR` | clear FIFO, pointers, and `cap_rd`; re-arm a triggered capture |
 | 7 | `CAP_TSH` | `A ← cap_rd[31:24]` (timestamp high byte) |
 
 The capture engine samples `{uio_in, ui_in}` every enabled clock while
@@ -247,6 +247,16 @@ FIFO mode (`imm[1]=0`) new events are dropped once it is full; in roll mode
 the program stops the buffer holds the last 32 edges before the stop. `CAP_POP`
 on an empty buffer is a no-op (the previous `cap_rd` is retained). `CAP_STATUS`
 bits: `[7]=full`, `[6]=empty`, `[5:0]=count`.
+
+**Trigger.** `CAP_EN` with `imm[2]=1` arms a pattern trigger instead of starting
+at once. The engine compares the 16-bit pin vector `{uio_in, ui_in}` against the
+qualifier every enabled clock and begins recording on the first match of
+`(pins & mask) == (value & mask)`. The match cycle seeds the edge detector and is
+not itself pushed: a capture starts with the event that follows the trigger, not
+with the trigger sample. Until the match the buffer stays empty, so a scope can
+be armed before the transaction begins. `CAP_CLR` re-arms it (clears the FIFO and
+returns to waiting) without rewriting the mask or calling `CAP_EN` again. The
+32-bit pattern is written and read with the `QUAL` instructions in §3.16.
 
 `CAP_POP` and the subsequent `CAP_UI/UIO/TS` are separated by one instruction
 boundary; the popped value is available to the next instruction.
@@ -364,9 +374,29 @@ cause.
 Core reset clears all of it, so a program that starts from reset needs no
 `RX_RST` before its first packet.
 
-### 3.16 Reserved opcodes
+### 3.16 `QUAL` — capture trigger qualifier (`opcode = 15`)
 
-`opcode = 15..31` are reserved. They execute as `NOP` and must not be used.
+| sub | Mnemonic | Operation |
+|---|---|---|
+| 0 | `QUAL_MASK imm` | `qual_mask[8*imm[0] +: 8] ← A` |
+| 1 | `QUAL_VAL imm` | `qual_val[8*imm[0] +: 8] ← A` |
+| 2 | `QUAL_STAT` | `A ← {6'b0, fired, armed}` |
+| 3–7 | reserved | no effect |
+
+`imm[0]` selects the low or high byte and `A` carries the data, so a 16-bit
+pattern costs four two-instruction pairs and needs no second operand field. The
+qualifier covers both ports: bit 0 of the pattern is `ui_in[0]` and bit 8 is
+`uio_in[0]`. `QUAL_STAT` returns `armed = cap_en && trigger mode && !fired` in
+bit 0 and the sticky `fired` flag in bit 1. See §3.12 for the matching rule and
+for the fact that the match sample is not itself recorded.
+
+`QUAL` does not affect `Z`, `C`, or `N`. The mask and value reset to zero, so an
+unwritten qualifier matches every pin vector on the first enabled clock; write
+at least the mask before arming a trigger.
+
+### 3.17 Reserved opcodes
+
+`opcode = 16..31` are reserved. They execute as `NOP` and must not be used.
 The assembler emits an error for them.
 
 ## 4. Flags
@@ -375,7 +405,8 @@ The assembler emits an error for them.
 - `N` = bit 7 of the last flag-affecting result.
 - `C` = carry/borrow for arithmetic, shifted-out bit for shifts/rotates, 0 for
   logic operations. `INC`/`DEC`, `SWAP`, `LDI`, `LOAD`, `ST`, `TFR`, `IO`,
-  `BIT`, `BRANCH` (except `DJNZ`), `WAIT`, `TIMER`, and `CAP` do not change `C`.
+  `BIT`, `BRANCH` (except `DJNZ`), `WAIT`, `TIMER`, `CAP`, and `QUAL` do not
+  change `C`.
 
 ## 5. Cycle-accurate timing
 
@@ -399,7 +430,8 @@ delays.
 `rst_n` low resets the entire chip, including the loader. The loader's `run`
 bit is also cleared. The core is held in reset while `run=0`, so writing
 `run=0` is the software reset. On `run=1`, the core starts at `PC=0` with
-`A=X=Y=0`, flags clear, outputs 0, and `cap_en=0`.
+`A=X=Y=0`, flags clear, outputs 0, `cap_en=0`, and the qualifier mask/value
+clear with the trigger disarmed.
 
 ## 7. Host loader protocol
 
@@ -424,9 +456,9 @@ bit 31..24   bit 23..16   bit 15..0
 | Command | Meaning |
 |---|---|
 | `0x01` | write program word: `prog[address] ← data[15:0]` |
-| `0x02` | write data byte: `data[address[5:0]] ← data[7:0]` |
+| `0x02` | write data byte: `data[address[6:0]] ← data[7:0]` |
 | `0x03` | control: `run ← data[0]` (all other bits ignored) |
-| `0x04` | read program word at `address[6:0]` into the MISO holding register |
+| `0x04` | read program word at `address[7:0]` into the MISO holding register |
 | `0x00` | no operation (useful as a read-response frame) |
 
 Readback is pipelined. Command `0x04` loads the 16-bit holding register; the
@@ -434,9 +466,9 @@ Readback is pipelined. Command `0x04` loads the 16-bit holding register; the
 rising edges. The host samples MISO on the rising edge (SPI mode 0). Keep
 `CFG_CS_N` low across the two frames, or at least do not reset the chip.
 
-The loader carries an 8-bit address on the wire, but only `address[6:0]`
-reaches the 128-word program memory. Address bit 7 is ignored. The CPU is
-halted while `CFG_CS_N` is low. To reprogram safely:
+The loader carries an 8-bit address on the wire. For a program word all eight
+bits reach the 256-word memory; for a data byte `address[6:0]` selects one of the
+128 bytes. The CPU is halted while `CFG_CS_N` is low. To reprogram safely:
 
 1. Send control `0x03` with `data=0x0000` (run=0, core reset).
 2. Send program/data frames.
@@ -475,9 +507,10 @@ command-line flags.
 
 ## 9. Version
 
-ISA v1.0, 2026-10-29. Program memory is 128 x 16; PC is 7 bits. An ISA change is
-one atomic commit that updates this document, the RTL, the assembler, the ISS,
-and the tests together.
+ISA v1.1, 2026-12-07. Program memory is 256 x 16, data memory is 128 x 8, the
+return stack is 16 entries, and the PC is 8 bits. An ISA change is one atomic
+commit that updates this document, the RTL, the assembler, the ISS, and the
+tests together.
 
 ## 10. Reference firmware pinouts
 

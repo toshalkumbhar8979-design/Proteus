@@ -6,7 +6,7 @@
 # it fit and close timing in a plausible device? No hardware is required.
 #
 # Target: Lattice ECP5 LFE5U-25F, CABGA256, speed grade 6. Chosen because it is
-# the smallest common ECP5 that has plenty of room for a 128 x 16 register-file
+# the smallest common ECP5 that has plenty of room for a 256 x 16 register-file
 # program memory, and because nextpnr supports it without vendor tools.
 #
 # Outputs:

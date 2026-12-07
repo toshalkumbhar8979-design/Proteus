@@ -180,6 +180,101 @@ async def test_selftest_basic(dut):
 
 
 @cocotb.test()
+async def test_program_high_half(dut):
+    """Fetch, CALL and RET above the old 128-word boundary."""
+    src = """
+        JMP high
+        .org 0xF0
+high:
+        LDI A, 0x40
+        CALL sub
+        ADD A, 0x02
+        OUT UO, A
+        HALT
+        .org 0xFC
+sub:
+        ADD A, 0x01
+        RET
+    """
+    image = assemble(src)
+    assert image.max_program > 0xF0
+    await reset_dut(dut)
+    await load_image(dut, image)
+
+    # Loading verifies readback at 0xFD, so address bit 7 crosses the loader too.
+    await wait_for_uo(dut, 0x43, limit=500)
+    assert int(dut.uo_out.value) == 0x43
+
+
+@cocotb.test()
+async def test_data_high_byte(dut):
+    """Data byte 127 is reachable from the host loader and from a direct LD."""
+    src = """
+        LD A, (127)
+        OUT UO, A
+        HALT
+        .data
+        .org 127
+        .byte 0x3C
+    """
+    image = assemble(src)
+    assert image.data[127] == 0x3C
+    await reset_dut(dut)
+    await load_image(dut, image)
+    await wait_for_uo(dut, 0x3C, limit=500)
+
+
+@cocotb.test()
+async def test_stack_depth_16(dut):
+    """Nine nested calls return through a 16-entry stack; eight would wrap."""
+    src = """
+        LDI A, 0
+        CALL s1
+        OUT UO, A
+        HALT
+s1:
+        ADD A, 1
+        CALL s2
+        RET
+s2:
+        ADD A, 2
+        CALL s3
+        RET
+s3:
+        ADD A, 3
+        CALL s4
+        RET
+s4:
+        ADD A, 4
+        CALL s5
+        RET
+s5:
+        ADD A, 5
+        CALL s6
+        RET
+s6:
+        ADD A, 6
+        CALL s7
+        RET
+s7:
+        ADD A, 7
+        CALL s8
+        RET
+s8:
+        ADD A, 8
+        CALL s9
+        RET
+s9:
+        ADD A, 9
+        RET
+    """
+    await reset_dut(dut)
+    await load_image(dut, assemble(src))
+    await wait_for_uo(dut, 0x2D, limit=500)
+    assert int(dut.uo_out.value) == 0x2D
+
+
+@cocotb.test()
 async def test_wait_timing(dut):
     await reset_dut(dut)
     src = """
@@ -516,6 +611,55 @@ async def test_capture_roll(dut):
     assert seen[0] == 0xA0, f"roll status 0x{seen[0]:02X}, expected full+32"
     assert seen[1] & 0x02, f"oldest retained ui byte 0x{seen[1]:02X} is from phase 1"
     assert seen[2] == 0xAA, f"roll sentinel 0x{seen[2]:02X}"
+
+
+@cocotb.test()
+async def test_capture_trigger(dut):
+    """A masked pin pattern arms capture; edges before the match are ignored."""
+    src = """
+        LDI A, 0x04
+        QUAL_MASK 0
+        QUAL_VAL 0
+        LDI A, 0x00
+        QUAL_MASK 1
+        QUAL_VAL 1
+        CAP_EN 5
+        WAIT_PIN1 UI, 0x08
+        CAP_STATUS
+        OUT UO, A
+        QUAL_STAT
+        OR A, 0x10
+        OUT UO, A
+        CAP_POP
+        CAP_UI
+        OUT UO, A
+        OUT UO, 0xAA
+        HALT
+    """
+    await reset_dut(dut)
+    await load_image(dut, assemble(src))
+    await ClockCycles(dut.clk, 5)
+
+    # Two edges while ui[2] is low: an untriggered engine would already have
+    # recorded them, so the count below proves the qualifier is holding it off.
+    for low in (0x01, 0x00, 0x01):
+        dut.ui_in.value = ui_word(1, 0, 0, low=low)
+        await ClockCycles(dut.clk, 3)
+
+    dut.ui_in.value = ui_word(1, 0, 0, low=0x04)   # trigger: mask/value ui[2]
+    await ClockCycles(dut.clk, 3)
+    dut.ui_in.value = ui_word(1, 0, 0, low=0x05)   # first captured edge
+    await ClockCycles(dut.clk, 3)
+    dut.ui_in.value = ui_word(1, 0, 0, low=0x0D)   # second edge and release
+
+    seen = await collect_uo_changes(dut, 0xAA, limit=5000)
+    assert len(seen) == 4, f"trigger outputs {[hex(x) for x in seen]}"
+    assert seen[0] == 0x02, f"count {seen[0]:02X}, expected 2 (pre-trigger edges recorded)"
+    assert seen[1] == 0x12, f"QUAL_STAT {seen[1]:02X}, expected fired with armed clear"
+    # ui[7] is CS_N, which stays high while the loader idles, so the captured
+    # byte is 0x80 | ui[2] | ui[0].
+    assert seen[2] == 0x85, f"oldest entry ui byte {seen[2]:02X}, expected 0x85"
+    assert seen[3] == 0xAA
 
 
 def crc16_ref(data: bytes) -> int:
@@ -1075,7 +1219,7 @@ def random_instruction(rng) -> int:
         return isa.encode(isa.OP_IO, sub, rng.randrange(256))
     if kind == 9:
         sub = rng.randrange(8)
-        return isa.encode(isa.OP_BRANCH, sub, rng.randrange(128))
+        return isa.encode(isa.OP_BRANCH, sub, rng.randrange(256))
     if kind == 10:
         # WAIT or the UO-only BIT operations. Do not touch UIO here: the
         # testbench bus model would change uio_in and the ISS would need a
@@ -1113,6 +1257,9 @@ def core_matches_iss(core, iss) -> tuple[bool, str]:
         ("halt", int(core.halt.value), int(iss.halt)),
         ("cap_count", int(core.u_capture.count.value), iss.cap_count),
         ("cap_mode", int(core.u_capture.cap_mode.value), iss.cap_mode),
+        ("qual_mask", int(core.u_capture.qual_mask.value), iss.cap_qual_mask),
+        ("qual_val", int(core.u_capture.qual_val.value), iss.cap_qual_val),
+        ("cap_fired", int(core.u_capture.fired.value), iss.cap_fired),
     ]
     for name, rtl, model in pairs:
         if rtl != model:
@@ -1180,7 +1327,7 @@ async def test_opcode_sweep(dut):
     RTL-only: the comparison reads architectural registers inside the core.
     """
     nop = isa.encode(isa.OP_MISC, 0, 0)
-    for op in range(14):
+    for op in range(16):
         for sub in range(8):
             image = Image()
             # Prime data[5] instead of reading whatever power-up left there. Data
@@ -1237,12 +1384,12 @@ async def test_random_cosim(dut):
 
     rng = random.Random(0xC0DE)
     image = Image()
-    image.program = {i: isa.encode(isa.OP_MISC, 0, 0) for i in range(128)}
+    image.program = {i: isa.encode(isa.OP_MISC, 0, 0) for i in range(256)}
     for i in range(1, 49):
         image.program[i] = random_instruction(rng)
-    image.data = {i: 0 for i in range(64)}
-    image.max_program = 128
-    image.max_data = 64
+    image.data = {i: 0 for i in range(128)}
+    image.max_program = 256
+    image.max_data = 128
 
     await reset_dut(dut)
     await load_image(dut, image, verify=False, settle=0)

@@ -33,6 +33,19 @@
 // byte: full, empty, and a six-bit count. CAP_AW must stay <= 5 for that to
 // hold; the status expression below zero-extends the count so a smaller build
 // keeps the same bit layout.
+//
+// Trigger (CAP_EN imm[2], and the QUAL instructions). With a trigger armed, the
+// engine records nothing until the masked pin vector matches qual_val, then
+// runs exactly as above. That turns "record the transaction" into "record the
+// transaction that started with this chip-select and this command byte" without
+// firmware polling the pins itself and missing the first edge. The match cycle
+// seeds the edge detector and is not itself pushed; otherwise every capture
+// would begin with the event the trigger exists to find. CAP_CLR re-arms a
+// triggered capture, so one buffer can be reused without rewriting the mask.
+//
+// The trigger compares the whole 16-bit pin vector: {uio_in, ui_in}. Firmware
+// writes both bytes of the mask and the value with QUAL instructions and reads
+// the armed/fired state back with QUAL_STAT.
 
 `default_nettype none
 
@@ -47,10 +60,15 @@ module proteus_capture #(
     input  wire              set_en,      // CAP_EN instruction
     input  wire              en_val,      // imm[0]
     input  wire              roll_val,    // imm[1]
+    input  wire              trig_val,    // imm[2]
     input  wire              pop,         // CAP_POP instruction
     input  wire              clear,       // CAP_CLR instruction
+    input  wire              qual_we,     // QUAL_MASK / QUAL_VAL write
+    input  wire [1:0]        qual_sel,    // {value, high}: byte of the qualifier
+    input  wire [7:0]        qual_data,
     output wire [31:0]       head_data,
-    output wire [7:0]        status
+    output wire [7:0]        status,
+    output wire [1:0]        qual_stat    // {fired, armed}
 );
 
   localparam integer DEPTH = (1 << CAP_AW);
@@ -64,14 +82,27 @@ module proteus_capture #(
   reg              cap_en;
   reg              cap_mode;
 
+  // Trigger qualifier. q_mask/q_val are 16 bits so a trigger can name pins on
+  // both ports, and the comparison masks the value as well, so bits the mask
+  // does not select cannot make an otherwise matching vector fail.
+  reg [15:0] qual_mask;
+  reg [15:0] qual_val;
+  reg        trig_en;
+  reg        fired;
+
   wire full  = (count == DEPTH_COUNT);
   wire empty = (count == 0);
 
+  wire        match  = ((pins & qual_mask) == (qual_val & qual_mask));
+  wire        armed  = cap_en && trig_en && !fired;
+  wire        triggered = !trig_en || fired;
+
   // When CAP_EN turns capture on, seed the edge detector with the current pins
   // so the first sample does not look like an event. The same edge must not
-  // also push.
-  wire enabling = set_en && en_val && !cap_en;
-  wire pushing  = en && cap_en && !enabling && (pins != last_pins);
+  // also push. The write also decides whether a trigger is armed: with imm[2]=1
+  // the engine waits for a match; with imm[2]=0 it starts recording at once.
+  wire starting = set_en && en_val;
+  wire pushing  = en && cap_en && triggered && !starting && (pins != last_pins);
 
   // A push is kept in FIFO mode only while there is room. In roll mode it is
   // always kept, and when the buffer is full the write lands on the oldest entry.
@@ -83,6 +114,7 @@ module proteus_capture #(
 
   assign head_data = empty ? 32'b0 : mem[rd_ptr];
   assign status    = {full, empty, count6};
+  assign qual_stat = {fired, armed};
 
   integer i;
   always @(posedge clk) begin
@@ -93,29 +125,58 @@ module proteus_capture #(
       last_pins <= 16'b0;
       cap_en   <= 1'b0;
       cap_mode <= 1'b0;
+      qual_mask <= 16'b0;
+      qual_val  <= 16'b0;
+      trig_en   <= 1'b0;
+      fired     <= 1'b1;
       for (i = 0; i < DEPTH; i = i + 1) begin
         mem[i] <= 32'b0;
       end
     end else begin
-      // Capture enable and mode register.
+      // Capture enable, mode and trigger selection.
       if (set_en) begin
         cap_en   <= en_val;
         cap_mode <= roll_val;
+        trig_en  <= trig_val;
       end
 
-      if (enabling) begin
-        last_pins <= pins;
-      end else if (pushing) begin
-        // Track the newest observed state even when the FIFO is full, otherwise
-        // a full FIFO would retry the same event forever and miss later ones.
-        last_pins <= pins;
+      // Qualifier bytes: 0/1 select the mask low/high, 2/3 the value low/high.
+      if (qual_we) begin
+        case (qual_sel)
+          2'd0: qual_mask[7:0]  <= qual_data;
+          2'd1: qual_mask[15:8] <= qual_data;
+          2'd2: qual_val[7:0]   <= qual_data;
+          2'd3: qual_val[15:8]  <= qual_data;
+          default: ;
+        endcase
       end
 
       if (clear) begin
         wr_ptr <= {CAP_AW{1'b0}};
         rd_ptr <= {CAP_AW{1'b0}};
         count  <= {(CAP_AW+1){1'b0}};
+        // Re-arm: a cleared triggered capture waits for the next match. Without
+        // this, reusing the buffer would need a second CAP_EN write.
+        fired     <= ~trig_en;
+        last_pins <= pins;
       end else begin
+        if (starting) begin
+          // Seed on every enable write. It suppresses the sample that enabled
+          // the engine and decides the initial trigger state from the value
+          // being written, not the register that is one edge old.
+          last_pins <= pins;
+          fired     <= ~trig_val;
+        end else if (armed && match) begin
+          // Trigger sample: start recording from here, but do not push the
+          // match itself. The next pin change is the first captured edge.
+          fired     <= 1'b1;
+          last_pins <= pins;
+        end else if (pushing) begin
+          // Track the newest observed state even when the FIFO is full, otherwise
+          // a full FIFO would retry the same event forever and miss later ones.
+          last_pins <= pins;
+        end
+
         if (push) begin
           mem[wr_ptr] <= {timestamp, pins};
           wr_ptr <= wr_ptr + 1'b1;

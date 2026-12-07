@@ -17,7 +17,7 @@ from proteus_iss import ProteusISS
 
 
 def test_encode_decode_roundtrip():
-    for op in range(14):
+    for op in range(16):
         for sub in range(8):
             word = isa.encode(op, sub, 0xA5)
             assert isa.decode(word) == (op, sub, 0xA5)
@@ -53,6 +53,15 @@ def test_protocol_helper_mnemonics():
     assert texts[5] == "CRC5_BIT 1"
     assert texts[8] == "SER_LD"
     assert texts[13] == "SER_SET 1"
+
+
+def test_disassembler_named_subops():
+    # These two shared a dict key with a reserved placeholder, so the
+    # disassembler printed ".word ; reserved" for real instructions. Keep the
+    # names asserted instead of only checking that some text came back.
+    assert isa.disassemble(isa.encode(isa.OP_SER, 6)).text == "SER_JK"
+    assert isa.disassemble(isa.encode(isa.OP_CAP, 7)).text == "CAP_TSH"
+    assert isa.disassemble(isa.encode(isa.OP_QUAL, 2)).text == "QUAL_STAT"
 
 
 def test_assembler_all_mnemonics():
@@ -144,13 +153,18 @@ next:
         CAP_TSH
         CAP_STATUS
         CAP_CLR
+        QUAL_MASK 0
+        QUAL_MASK 1
+        QUAL_VAL 0
+        QUAL_VAL 1
+        QUAL_STAT
         HALT
 sub:
         RET
     """
     image = assemble(src)
     assert image.max_program > 0
-    assert image.max_program <= 128
+    assert image.max_program <= 256
     for word in image.program.values():
         assert isa.disassemble(word).text
 
@@ -191,7 +205,9 @@ def test_assembler_errors():
     with pytest.raises(AsmError):
         assemble("OUT UIO_OE, 1")
     with pytest.raises(AsmError):
-        assemble(".fill 129")
+        assemble(".fill 257")
+    with pytest.raises(AsmError):
+        assemble("ST (128), A")
     with pytest.raises(AsmError):
         assemble("bogus A, 1")
 

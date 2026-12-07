@@ -22,8 +22,8 @@ master with no mode switch, and what makes a new protocol an assembly file inste
 of a new chip. The unusual parts are the verification, the observability and the
 line-code hardware: `WAIT` and the pin edges are proved by formal invariants, the
 assembler, ISS and RTL are held together by an exhaustive encoding sweep and a
-1,000-cycle randomised co-simulation, a 32-entry capture buffer with a roll mode
-lets the chip record a live bus as well as drive it, and CRC-16/USB, CRC-5/USB and
+1,000-cycle randomised co-simulation, a 32-entry capture buffer with a roll mode and a pattern
+trigger lets the chip record a live bus as well as drive it, and CRC-16/USB, CRC-5/USB and
 an NRZI-plus-stuffing serialiser mean line-coded protocols cost firmware loops
 instead of bit budgets. Everything claimed here reproduces from a command in this
 file, including the mistakes the verification found.
@@ -57,8 +57,9 @@ Protocol emulation is a **timing** problem, not a peripheral checklist.
 - `WAIT_PIN0/1` and `WAIT_EDGE` stall on a masked pin level or edge.
 - `SETB` / `CLRB` / `TGLB` change pins without touching the accumulator.
 - A 16-bit cycle counter timestamps every capture.
-- The 32-entry capture FIFO records `{timer[7:0], uio_in, ui_in}` on every pin
-  change, so the same chip can **observe** a bus as well as drive it.
+- The 32-entry capture FIFO records `{timer[15:0], uio_in, ui_in}` on every pin
+  change, with a masked pattern trigger, so the same chip can **observe** a bus
+  as well as drive it.
 - Each bidirectional pin has output enable **and open-drain** control, which is
   what I2C, wired-OR buses, and target-role emulation need.
 
@@ -74,16 +75,16 @@ come from the passing [GDS run](https://github.com/toshalkumbhar8979-design/Prot
 | Item | Result |
 |---|---|
 | RTL | 6 Verilog-2001 modules, one clock, every flop reset |
-| Cocotb tests | **27/27 pass** (reset, loader, ALU/memory, waits, timer, UART, SPI modes 0–3, I2C master/target 100/400 kHz, PS/2, JTAG master, capture + overflow + roll + 16-bit timestamp span, CRC-16/CRC-5, USB line code transmit and receive, a differential USB packet with SE0, opcode sweep, co-simulation) |
-| RTL vs ISS | all 120 opcode/subop encodings executed in lock-step, plus 1,000 randomized cycles; every architecturally visible register compared |
-| Assembler/ISS tests | **7/7 pass** |
-| Synthesis | **330,620 µm²** mapped IHP `typ_1p20V_25C` cells: 33% of the 8×4 allocation (44% of a 6×4 tile set, for comparison) |
+| Cocotb tests | **31/31 pass** (reset, loader, 256-word program/128-byte data/16-deep stack, ALU/memory, waits, timer, UART, SPI modes 0–3, I2C master/target 100/400 kHz, PS/2, JTAG master, capture + trigger + overflow + roll + 16-bit timestamp span, CRC-16/CRC-5, USB line code transmit and receive, a differential USB packet with SE0, opcode sweep, co-simulation) |
+| RTL vs ISS | all 128 opcode/subop encodings executed in lock-step, plus 1,000 randomized cycles; every architecturally visible register compared |
+| Assembler/ISS tests | **9/9 pass** |
+| Synthesis | **542,450 µm²** mapped IHP `typ_1p20V_25C` cells: 54.1% of the 8×4 allocation (72% of a 6×4 tile set, for comparison) |
 | Latches / multiply / divide | none (`check -assert` passes) |
 | Lint | Verilator `-Wall`: one intentional warning (`N` flag has no branch in ISA v1) |
 | GDS / precheck | **hardened and clean**: 0 DRC errors, 0 LVS errors, precheck and gate-level test pass |
 | Post-route timing | **32 MHz passes all three corners**: slow-corner setup slack **+8.90 ns**, 0 violating paths, hold positive everywhere |
-| Hardened area | **1,724 × 711 µm** 8×4 die, 469,393 µm² of placed cells (38.9% of a 1,208,170 µm² core), 8.71 mW typical at 32 MHz |
-| Gate-level | **23/23 pin-level tests pass** on the post-place-and-route netlist; the three white-box co-simulation tests are skipped by design |
+| Hardened area | **1,724 × 711 µm** 8×4 die, 469,393 µm² of placed cells (38.9% of a 1,208,170 µm² core), 8.71 mW typical at 32 MHz — last signoff, predating the memory/stack/trigger change; the current RTL maps to 542,450 µm² (≈64% placed estimate) and needs its own run |
+| Gate-level | **23/23 pin-level tests pass** on the post-place-and-route netlist (last hardened run; the current suite adds four pin-level tests, so the next run will exercise 28); the three white-box co-simulation tests are skipped by design |
 | Formal | **6 invariants proved** with yosys SAT, bounded and by induction (PC freeze, timer monotonicity, FIFO bound, loader frame isolation, idle outputs, CALL/RET return stack) |
 | FPGA portability | ECP5 25k: 1,611 LUT4 (6%), 544 FF (2%), **65.9 MHz** against the 32 MHz target — mapped and routed, no board needed |
 
@@ -151,7 +152,7 @@ OUT UO, A          ; one cycle
 WAIT 255           ; exactly 255 cycles
 SETB UIO, 0x08     ; one cycle, no accumulator clobber
 WAIT_PIN1 UI, 0x08 ; stall until the pin is high
-CALL uart_tx       ; one cycle, 8-deep return stack
+CALL uart_tx       ; one cycle, 16-deep return stack
 ```
 
 ## Protocol helpers on the die
@@ -177,11 +178,11 @@ the timing still comes from `WAIT`.
 
 | Region | Size | Notes |
 |---|---|---|
-| Program | 128 × 16 | asynchronous read, loader write |
-| Data | 64 × 8 | direct and `X`-indexed addressing |
+| Program | 256 × 16 | asynchronous read, loader write |
+| Data | 128 × 8 | direct and `X`-indexed addressing |
 | Pins | 24 | `ui_in`, `uo_out`, `uio` with OE/OD |
 | Timer | 16 | free-running, atomic low/high read |
-| Capture | 8 × 24 | `{timer[7:0], uio_in, ui_in}` per pin change |
+| Capture | 32 × 32 | `{timer[15:0], uio_in, ui_in}` per pin change, optional pattern trigger |
 
 ## Host loader
 
@@ -232,7 +233,7 @@ python3 -m pytest -q tools/test_isa.py
 ./scripts/build_programs.sh
 python3 tools/proteus_iss.py build/programs/uart_tx.json --cycles 2000 --trace
 
-# 3. RTL simulation: 27 cocotb tests, about 90 s, no gate-level netlist needed.
+# 3. RTL simulation: 31 cocotb tests, about 140 s, no gate-level netlist needed.
 cd test && python3 -m pip install -r requirements.txt && make -B && cd ..
 
 # 4. Area against the IHP cells (PDK_ROOT must point at IHP-Open-PDK).
@@ -253,7 +254,7 @@ python3 tools/proteus_iss.py build/programs/uart_tx.json --cycles 2000 --trace
 
 The assembler errors on anything outside the encoding space, and the ISS runs the
 same image the loader will write, so you can check pin timing against the clock
-trace before touching hardware. `programs/*.s` are all under the 128-word budget;
+trace before touching hardware. `programs/*.s` are all under the 256-word budget;
 the disassembler round-trips every encoding (`tools/test_isa.py`).
 
 ## Repository layout
@@ -282,8 +283,11 @@ scripts/   synthesis, area, formal and figure/animation helpers
 ## Status and limitations
 
 The RTL, assembler, ISS, and tests are complete for the competition baseline.
-The program memory is 128 words, not 256: synthesis showed the larger memory at
-56% of the nominal tile area before routing, which is not a safe tapeout margin.
+The program memory is 256 words, doubled from the 128-word build that was the
+right answer at 6×4. At 8×4 the larger array is 324k µm² and the whole design
+maps to 54% of the allocation before placement, so it is headroom well spent:
+the USB demo alone is 116 instructions, which left almost no room in the old
+build.
 There is no SRAM macro, no interrupt controller, and no data-memory readback
 command. The first hardened run passed DRC, LVS, and antenna checks but missed
 post-route setup at 48 MHz; the design was retimed to 32 MHz and the rerun

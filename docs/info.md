@@ -5,16 +5,17 @@ a UART, an SPI controller, an I2C target, or a logic analyzer after fabrication.
 It is not a fixed set of peripherals. It is an 8-bit single-cycle CPU whose
 instruction set is built around pins, edges, and exact cycle counts.
 
-- **8-bit accumulator CPU** with `A`, `X`, `Y`, 7-bit `PC`, an 8-deep return
+- **8-bit accumulator CPU** with `A`, `X`, `Y`, 8-bit `PC`, a 16-deep return
   stack, and `Z`/`C`/`N` flags.
-- **128 x 16 program memory** and **64 x 8 data memory**, loaded by the host.
+- **256 x 16 program memory** and **128 x 8 data memory**, loaded by the host.
 - **24 digital pins**: 8 inputs, 8 outputs, and 8 bidirectional pins with
   per-bit output enable and per-bit open-drain mode.
 - **Exact timing instructions**: `WAIT n` burns exactly `n` clocks (0 = 256),
   `WAIT_PIN0/1` and `WAIT_EDGE` stall on a masked pin level or edge.
 - **16-bit cycle counter** with an atomic low/high read sequence.
-- **32-entry capture FIFO** that records `{timer[7:0], uio_in, ui_in}` on every
-  pin change, so the chip can observe a bus as well as drive it.
+- **32-entry capture FIFO** that records `{timer[15:0], uio_in, ui_in}` on every
+  pin change, with a masked pattern trigger, so the chip can observe a bus as
+  well as drive it.
 - **SPI host loader** on `ui_in[7:5]`, status/readback on `uo_out[7]`.
 
 Every ordinary instruction retires in one clock. There is no pipeline, no
@@ -85,7 +86,7 @@ actual pad, and protocol firmware owns debouncing and majority sampling.
    `ui_in[4]` = TDO to a target's TAP, then load `programs/jtag_idcode.s`.
    `uo_out` becomes `0xC3` when the target returns IDCODE `0x1A5A5A5D`, and
    `0xE7` otherwise.
-7. Rebuild and rerun the simulation with `cd test && make -B`; all 27 tests
+7. Rebuild and rerun the simulation with `cd test && make -B`; all 31 tests
    should pass.
 
 On power-up the program memory is undefined, so the chip does nothing until the
