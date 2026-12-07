@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Toshal Kumbhar
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
 // Proteus-1 capture engine.
 //
 // Samples the 16 external pin bits every enabled clock while cap_en=1. When the

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Toshal Kumbhar
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
 // Proteus-1 program memory.
 //
 // One asynchronous read port (the CPU fetches one instruction per cycle) and

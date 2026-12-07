@@ -29,7 +29,7 @@ loader, the capture FIFO — exists to make that argument usable and checkable.
 | Timing | 16-bit free-running cycle counter; `WAIT`, `WAIT_PIN`, `WAIT_EDGE` |
 | Capture | 32 × 32 FIFO of `{timer[15:0], uio_in, ui_in}` on pin changes |
 | Host port | SPI mode-0 loader, 32-bit frames, program readback |
-| Helpers | CRC-16/USB per byte, CRC-5/USB per bit, NRZI + bit-stuffing serialiser with its receiver, and the differential J/K mapper, for about 4.2k µm² |
+| Helpers | CRC-16/USB per byte, CRC-5/USB per bit, NRZI + bit-stuffing serialiser with its receiver, and the differential J/K mapper, for about 4,749 µm² |
 
 The ISA has sixteen instruction classes and 128 defined encodings. The encoding is
 regular enough for a small decoder and readable enough for hand-written
@@ -124,9 +124,12 @@ budget was 6×4; at 8×4 the larger memory is what the allocation is for, and th
 placed-area estimate is about 64% of the core at the ratio the last hardened
 build showed. The trade-off is documented rather than hidden.
 
-The hardened figures below are from the signed-off **8×4** build of the current
-RTL, so they include the 32-entry capture buffer, the CRC registers, the line
-coder and the receiver.
+The hardened figures below are from the signed-off **8×4** build of commit
+`18f08e0`, which is the design that includes the 32-entry capture buffer, the
+CRC registers, the line coder and the receiver. The current RTL adds the
+256-word program memory, 128-byte data memory, 16-entry stack and capture
+trigger; its own GDS run is in progress, and the 542,450 µm² figure above is a
+synthesis estimate until it lands.
 
 The design is hardened, not just synthesized. The Tiny Tapeout GDS action
 ([run 43957356626](https://github.com/toshalkumbhar8979-design/Proteus/actions/runs/43957356626))
@@ -135,8 +138,9 @@ produced a clean 8×4 SG13CMOS5L layout: 469,393 µm² of placed cells (38.9%) i
 passing precheck. Because the first run missed setup at 48 MHz, the clock was
 re-declared at 32 MHz; this build closes timing at every corner with
 **+8.90 ns** of slow-corner setup slack and 0 violating paths, and burns 8.71 mW
-typical. The same 23 pin-level
-tests that run on the RTL also pass on the hardened netlist.
+typical. The 23 pin-level tests of that build also pass on its hardened netlist;
+the current suite has 31 tests, 28 of them pin-level, and the new run will
+exercise them for the first time.
 
 The honest gaps are in [`verification.md`](verification.md): no silicon, SPI
 target mode 0 only, transmit-only PS/2, a small formal property set rather than

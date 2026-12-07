@@ -5,9 +5,9 @@ the status column only with evidence; do not tick an item because it is planned.
 
 | Requirement | Where it lives | Status |
 |---|---|---|
-| Public open-source repository | this repository, Apache-2.0 | **done (public GitHub repository)** |
+| Public open-source repository | this repository, MIT | **done (public GitHub repository)** |
 | RTL for a reprogrammable protocol emulator | `src/` | **done** |
-| 8×4 tile allocation (the rules' maximum) | `info.yaml` (`tiles: "8x4"`) | **done** (8×4 re-hardening in CI) |
+| 8×4 tile allocation (the rules' maximum) | `info.yaml` (`tiles: "8x4"`) | **done** (8×4 re-hardening in progress, run 47904837019) |
 | IHP CMOS5L target | `info.yaml`, `src/config.json`, `.github/workflows/gds.yaml` | **done** |
 | Architecture documentation | `docs/architecture.md` | **done** |
 | Instruction-set documentation | `docs/isa.md` | **done** |
@@ -20,7 +20,7 @@ the status column only with evidence; do not tick an item because it is planned.
 | Both controller and target roles | UART, SPI, I2C firmware and tests | **done** |
 | Other protocol beyond the headline three | PS/2 device transmitter and a JTAG master, each with a test | **done** |
 | Host loader documented | `docs/info.md`, `host/proteus_host.py` | **done** |
-| GDS build | `.github/workflows/gds.yaml` | **passes** (run 43957356626, commit `18f08e0`, 8×4); 0 DRC, 0 LVS, antenna clean, `gds`/`precheck`/`gl_test`/`viewer` all green |
+| GDS build | `.github/workflows/gds.yaml` | **last completed run passes** (run 43957356626, commit `18f08e0`, 8×4); 0 DRC, 0 LVS, antenna clean, `gds`/`precheck`/`gl_test`/`viewer` all green. The current RTL's run (47904837019) is in progress |
 | Tiny Tapeout precheck | `precheck` job in `gds.yaml` | **passes** |
 | Post-route timing | GDS action report | **32 MHz passes**: slow-corner setup +8.90 ns, 0 violating paths, hold positive |
 | Gate-level smoke test | `test/Makefile GATES=yes`, `gl_test` job | **23/23 pin-level pass** on the last hardened 8×4 netlist; the 3 white-box co-simulation tests are skipped by design. That netlist predates the 16-bit capture timestamp, the differential USB image, the 256-word memory and the capture trigger, so a new run is the authority for those; the current suite has 28 pin-level tests |

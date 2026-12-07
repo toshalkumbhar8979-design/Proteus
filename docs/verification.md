@@ -105,9 +105,11 @@ clock tree, routing and timing repair room. The placed figure is an estimate
 until this RTL has its own GDS run; the 469,393 µm² in §4 is the measured
 result for the pre-change commit and is labelled as such.
 
-Verilator `-Wall` reports one warning: the `N` flag is not consumed by any
-branch in ISA v1. It is architectural state, visible to the ISS and to future
-instructions, so the warning is intentional rather than suppressed.
+Verilator `-Wall` reports three warnings: the `N` flag is not consumed by any
+branch in ISA v1, and two CRC function arguments shadow the core's `c` flag.
+The `N` flag is architectural state, visible to the ISS and to future
+instructions; the shadowing is a naming issue, not a synthesis one. None is
+suppressed.
 
 ## 4. Hardened build
 

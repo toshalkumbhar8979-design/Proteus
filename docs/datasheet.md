@@ -11,7 +11,7 @@
 | Pins | 24 digital I/O: 8 in, 8 out, 8 bidirectional with per-bit enable and open-drain |
 | Program store | 256 × 16 bit, host-loaded, volatile |
 | Status | **Silicon not fabricated.** Timing/power are from run 43957356626; the current RTL's area is a synthesis estimate and needs its own GDS run |
-| License | Apache-2.0 |
+| License | MIT |
 
 ---
 
@@ -272,7 +272,7 @@ Rates are for the 32 MHz clock and are set by firmware, not by fixed dividers.
 
 Ordering: this part is not for sale. It is fabricated through the Tiny Tapeout
 shuttle from this repository, and the RTL, tools, tests and documentation are
-Apache-2.0.
+MIT-licensed.
 
 ## 12. Revision history
 

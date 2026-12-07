@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Proteus-1 contributors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 
 """Cocotb tests for the Proteus-1 chip.
 

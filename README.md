@@ -74,14 +74,14 @@ come from the passing [GDS run](https://github.com/toshalkumbhar8979-design/Prot
 
 | Item | Result |
 |---|---|
-| RTL | 6 Verilog-2001 modules, one clock, every flop reset |
+| RTL | 6 Verilog-2001 modules, one clock, every flop reset or loaded before use |
 | Cocotb tests | **31/31 pass** (reset, loader, 256-word program/128-byte data/16-deep stack, ALU/memory, waits, timer, UART, SPI modes 0–3, I2C master/target 100/400 kHz, PS/2, JTAG master, capture + trigger + overflow + roll + 16-bit timestamp span, CRC-16/CRC-5, USB line code transmit and receive, a differential USB packet with SE0, opcode sweep, co-simulation) |
 | RTL vs ISS | all 128 opcode/subop encodings executed in lock-step, plus 1,000 randomized cycles; every architecturally visible register compared |
 | Assembler/ISS tests | **9/9 pass** |
 | Synthesis | **542,450 µm²** mapped IHP `typ_1p20V_25C` cells: 54.1% of the 8×4 allocation (72% of a 6×4 tile set, for comparison) |
 | Latches / multiply / divide | none (`check -assert` passes) |
-| Lint | Verilator `-Wall`: one intentional warning (`N` flag has no branch in ISA v1) |
-| GDS / precheck | **hardened and clean**: 0 DRC errors, 0 LVS errors, precheck and gate-level test pass |
+| Lint | Verilator `-Wall`: three warnings (two name-shadowing in the CRC functions, one unused `N` flag); none affect synthesis |
+| GDS / precheck | **last completed run (commit `18f08e0`) was clean**: 0 DRC errors, 0 LVS errors, precheck and gate-level test passed; the current RTL's run is in progress |
 | Post-route timing | **32 MHz passes all three corners**: slow-corner setup slack **+8.90 ns**, 0 violating paths, hold positive everywhere |
 | Hardened area | **1,724 × 711 µm** 8×4 die, 469,393 µm² of placed cells (38.9% of a 1,208,170 µm² core), 8.71 mW typical at 32 MHz — last signoff, predating the memory/stack/trigger change; the current RTL maps to 542,450 µm² (≈64% placed estimate) and needs its own run |
 | Gate-level | **23/23 pin-level tests pass** on the post-place-and-route netlist (last hardened run; the current suite adds four pin-level tests, so the next run will exercise 28); the three white-box co-simulation tests are skipped by design |
@@ -217,6 +217,7 @@ because ASIC RAM powers up undefined.
 | [`ps2_device.s`](programs/ps2_device.s) | PS/2 device transmit: 11-bit frame, odd parity, open-drain clock/data |
 | [`jtag_idcode.s`](programs/jtag_idcode.s) | JTAG master: resets a TAP, walks to Shift-DR, clocks 32 bits, checks a default IDCODE |
 | [`capture_demo.s`](programs/capture_demo.s) | Capture FIFO records pin changes, firmware drains it |
+| [`capture_span.s`](programs/capture_span.s) | Two `ui[2]` edges 300 clocks apart; proves the 16-bit capture timestamp span |
 | [`usb_data_tx.s`](programs/usb_data_tx.s) | USB low-speed data packet: SYNC, PID, two payload bytes, CRC-16/USB, NRZI + stuffing |
 
 ## Quick start
@@ -292,7 +293,7 @@ There is no SRAM macro, no interrupt controller, and no data-memory readback
 command. The first hardened run passed DRC, LVS, and antenna checks but missed
 post-route setup at 48 MHz; the design was retimed to 32 MHz and the rerun
 **passed**, with +8.90 ns of slow-corner setup slack and zero violating paths.
-Both the GDS and gate-level jobs are green in CI. See
+The last completed GDS and gate-level jobs are green; the current RTL's run is in progress. See
 [`docs/verification.md`](docs/verification.md) for the exact numbers and the
 honest list of unproven items, and the
 [submission checklist](docs/submission-checklist.md#bottom-line) for what is
@@ -313,10 +314,8 @@ deadline 2027-01-18.
 
 ## License
 
-© 2026 Toshal Kumbhar. Apache-2.0 — see [`LICENSE`](LICENSE).
+© 2026 Toshal Kumbhar. MIT — see [`LICENSE`](LICENSE).
 
-Apache-2.0 rather than MIT, deliberately: it carries an express patent grant,
-which matters for a design meant to be built and reused in hardware, and it is
-the license the Tiny Tapeout template and the IHP PDK already use. MIT would be
-shorter but would leave patent rights implicit. Contributions are accepted under
-the same terms.
+The text is deliberately short: the RTL, tools, tests and documentation are
+meant to be copied, modified and reused, including in hardware. Contributions
+are accepted under the same terms.
