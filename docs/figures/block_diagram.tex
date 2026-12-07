@@ -131,7 +131,8 @@
   {{\ttl CAPTURE BUFFER}\\[2pt]
    32 $\times$ 32 entries\\[1pt]
    \{timer[15:0], uio\_in, ui\_in\}\\[1pt]
-   {\textcolor{quiet}{FIFO or roll \textperiodcentered{} status: full, count}}};
+   {\textcolor{quiet}{FIFO or roll \textperiodcentered{} trigger: mask, val}}\\[1pt]
+   {\textcolor{quiet}{status: full, count \textperiodcentered{} armed, fired}}};
 
 % ======================================================================== nets
 
@@ -173,7 +174,7 @@
 
 % capture enable and pop from the core, and the popped entry back
 \draw[ctl] (14.60,5.15) -- (14.60,3.75);
-\node[sig, anchor=west] at (14.72,4.48) {CAP\_EN, CAP\_POP};
+\node[sig, anchor=west] at (14.72,4.48) {CAP\_EN, CAP\_POP, QUAL};
 \draw[data] (13.20,3.75) -- (13.20,5.15);
 \node[sig, anchor=east] at (13.05,4.48) {ui\_in, uio\_in};
 
