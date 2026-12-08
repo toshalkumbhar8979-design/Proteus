@@ -28,7 +28,7 @@ Environment: Icarus Verilog 12.0, cocotb 2.0.1, Python 3.13, Yosys 0.65,
 Verilator 5.046, IHP-Open-PDK `2bbec75`.
 
 ```
-TESTS=32 PASS=32 FAIL=0 SKIP=0
+TESTS=33 PASS=33 FAIL=0 SKIP=0
 TOTAL SIM TIME=5,933,840 ns
 ```
 
@@ -52,6 +52,7 @@ TOTAL SIM TIME=5,933,840 ns
 | `test_i2c_master` | Run `i2c_master.s` against a cocotb target model | START, address `0x50`, data `0x42`, ACK sampling, STOP |
 | `test_i2c_master_400k` | Run `i2c_master_400k.s`, measure SCL rising-to-rising periods | Same exchange at ~400 kHz; every measured bit period is 80–84 clocks (381–400 kHz at 32 MHz) |
 | `test_ps2_device` | Run `ps2_device.s`, decode DATA on CLK falling edges | Start, eight LSB-first data bits, odd parity, stop; data `0x5A` |
+| `test_ps2_receive` | Drive a host frame on `ui_in[0]`/`ui_in[1]` with loader CS held high | `ps2_receive.s` shifts eight LSB-first bits and publishes `0x5A` |
 | `test_jtag_idcode` | Run `jtag_idcode.s` against a modelled 1149.1 TAP | Test-Logic-Reset, 32 TCK, path to Shift-DR, TDO sampled MSB-first, `0x1A5A5A5D` compared in firmware; a match writes `0xC3` |
 | `test_i2c_target` | Run `i2c_target.s` against a cocotb controller model | Address match, ACK, received byte `0x42`, open-drain bus behaviour |
 | `test_i2c_target_400k` | Same target, 80-clock SCL periods | Address/data ACKs and `0x42` at 400 kHz timing |
@@ -101,10 +102,11 @@ rejected it as too large a tapeout risk. At 8×4 the same trade-off is different
 the design is now 256 x 16 program, 128 x 8 data, a 16-entry stack and a
 triggered 32-entry capture engine, and it maps to 542,450 µm², 54.1% of the
 allocation. At the 1.42x placed-to-mapped ratio the last hardened build showed,
-that is about 770k µm² of placed cells (64% of the core), which still leaves the
-clock tree, routing and timing repair room. The placed figure is an estimate
-until this RTL has its own GDS run; the 469,393 µm² in §4 is the measured
-result for the pre-change commit and is labelled as such.
+that estimate was 770k µm² (64%), but the first attempt actually placed
+880,759 µm² (72.9%) after timing repair. Metal3 finished at 113.6% usage and
+detailed routing stopped on `clknet_leaf_515_clk` (DRT-0218), so there is no
+current GDS. A retry with Metal3 derated and congestion disallowed is running;
+the 469,393 µm² in §4 remains the measured pre-change result.
 
 Verilator `-Wall` reports three warnings: the `N` flag is not consumed by any
 branch in ISA v1, and two CRC function arguments shadow the core's `c` flag.
@@ -142,7 +144,7 @@ synthesis figure is only an estimate of them.
 | DRC errors | 0 |
 | LVS errors | 0 |
 | Antenna, power-grid violations | 0 / 0 |
-| Gate-level tests | 23/23 pin-level pass; 3 white-box tests skipped by design. The current RTL adds four pin-level tests, so the next hardened build will run 28 |
+| Gate-level tests | 23/23 pin-level pass; 3 white-box tests skipped by design. The current RTL adds seven pin-level tests, so the next hardened build will run 30 |
 
 The worst path that broke the 48 MHz run needed 25.0 ns. At the declared 31.25 ns
 period the slow corner reports 8.89 ns of margin on the 8×4 build, which is more
@@ -170,8 +172,8 @@ at `https://toshalkumbhar8979-design.github.io/Proteus/`.
 The `GATES=yes` path runs the same cocotb suite against a flattened netlist.
 Three co-simulation tests read named core registers and are skipped there; the
 rest drive real pins. The counts below are from the last hardened netlist (26
-tests: 23 pin-level, 3 skipped). The current RTL has 32 tests; its six new
-tests are pin-level, so the next hardening will exercise 29. They pass on
+tests: 23 pin-level, 3 skipped). The current RTL has 33 tests; its seven new
+tests are pin-level, so the next hardening will exercise 30. They pass on
 **both** the synthesis netlist and the post-place-and-route netlist, using the
 Icarus 13 build the action ships:
 
@@ -263,8 +265,9 @@ These are the honest gaps. They are not covered by the numbers above.
 - **The SPI target covers modes 0–3 as four firmware images.** There is no
   hardware SPI block; CPOL and CPHA are image choices, not runtime
   configuration.
-- **PS/2 is device-to-host transmit only.** There is no keyboard/host receive
-  path, no scan-code table, and no bidirectional inhibit handling.
+- **PS/2 has no scan-code table and no inhibit handling.** The device can send
+  and receive 11-bit frames, but it does not translate scan codes or manage a
+  keyboard/host handshake.
 - **JTAG is a master only, and a minimal one.** The firmware walks a TAP to
   Shift-DR, clocks out a default IDCODE, and checks it; it does not scan an
   instruction register, do boundary scan, drive a multi-device chain, or act as

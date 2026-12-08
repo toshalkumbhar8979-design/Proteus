@@ -77,6 +77,7 @@ All of these run on the RTL through the real loader and are checked by cocotb:
 | I2C ~100 kHz, address `0x28` | Controller | START, address, `0x42`, ACK, STOP |
 | I2C ~400 kHz, address `0x28` | Controller | Same exchange; SCL period measured at 80–84 clocks |
 | PS/2 device-to-host | Device | 11-bit frame, odd parity, open-drain clock/data, `0x5A` |
+| PS/2 host-to-device | Device receiver | 11-bit frame sampled on the host clock, `0x5A` |
 | JTAG 1149.1 | Master | TAP reset, 32 TCK, Shift-DR, `0x1A5A5A5D` IDCODE clocked out and checked |
 | I2C ~100 kHz, address `0x50` | Target | Address match, ACK, data `0x42` |
 | I2C ~400 kHz, address `0x50` | Target | Same target with 80-clock SCL periods |
@@ -92,7 +93,7 @@ hard part of either role.
 The verification story is the part most likely to decide a close competition.
 Proteus-1 uses three independent layers:
 
-1. **Directed cocotb tests through the loader.** Thirty-two tests drive real
+1. **Directed cocotb tests through the loader.** Thirty-three tests drive real
    frames, real pin waveforms, and real bus models. They check what a scope
    would see, not internal signals.
 2. **Exhaustive and randomized RTL/ISS lock-step.** Every opcode/subop pair in
@@ -120,16 +121,19 @@ the nominal 8×4 tile area, with no latches and no multiply/divide cells. That
 figure includes the 256-word program memory, the 128-byte data memory, the
 16-entry stack, the triggered 32-entry capture buffer, the CRC registers and the
 line coder, so it is the current design. D-009 had rejected 256 words when the
-budget was 6×4; at 8×4 the larger memory is what the allocation is for, and the
-placed-area estimate is about 64% of the core at the ratio the last hardened
-build showed. The trade-off is documented rather than hidden.
+budget was 6×4; at 8×4 the larger memory is what the allocation is for. The
+first attempt placed 880,759 µm² (72.9% of the core) after timing repair, which
+was too dense for Metal3: global routing finished at 113.6% usage and detailed
+routing stopped on a clock-leaf guide. A retry with Metal3 derated and
+congestion disallowed is running. The trade-off is documented rather than hidden.
 
 The hardened figures below are from the signed-off **8×4** build of commit
 `18f08e0`, which is the design that includes the 32-entry capture buffer, the
 CRC registers, the line coder and the receiver. The current RTL adds the
 256-word program memory, 128-byte data memory, 16-entry stack and capture
-trigger; its own GDS run is in progress, and the 542,450 µm² figure above is a
-synthesis estimate until it lands.
+trigger; its first GDS attempt failed detailed routing on Metal3 congestion, a
+derated retry is running, and the 542,450 µm² figure above is a synthesis
+estimate until a run lands.
 
 The design is hardened, not just synthesized. The Tiny Tapeout GDS action
 ([run 43957356626](https://github.com/toshalkumbhar8979-design/Proteus/actions/runs/43957356626))
@@ -139,12 +143,12 @@ passing precheck. Because the first run missed setup at 48 MHz, the clock was
 re-declared at 32 MHz; this build closes timing at every corner with
 **+8.90 ns** of slow-corner setup slack and 0 violating paths, and burns 8.71 mW
 typical. The 23 pin-level tests of that build also pass on its hardened netlist;
-the current suite has 32 tests, 29 of them pin-level, and the new run will
+the current suite has 33 tests, 30 of them pin-level, and the new run will
 exercise them for the first time.
 
 The honest gaps are in [`verification.md`](verification.md): no silicon,
-transmit-only PS/2, a small formal property set rather than full ISA
-equivalence, and no FPGA board run. Those are the next things to close,
+a small formal property set rather than full ISA equivalence, and no FPGA
+board run. Those are the next things to close,
 not things the report pretends are done.
 
 ## Why this can win

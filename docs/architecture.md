@@ -221,8 +221,9 @@ the budget was 6×4. At 8×4 that trade-off was revisited (D-032): doubling the
 array to 256 words adds 162k µm², and the current design — 256 x 16 program,
 128 x 8 data, a 16-entry stack, the 32-entry capture buffer with its trigger,
 the CRC registers and the line coder — maps to 542,450 µm², 54% of the 8×4
-allocation. At the 1.42x placed-to-mapped ratio the last hardened build showed,
-that is about 770k µm² of placed cells, 64% of the core.
+allocation. The first hardened attempt placed 880,759 µm², 72.9% of the core
+after timing repair; that was too dense for Metal3 and detailed routing failed,
+so a derated retry is running. The 64% estimate that stood here was optimistic.
 
 The 128-word build was the right answer for 6×4 and is kept as the measured
 history. The 256-word build removes the code-size ceiling that forced every

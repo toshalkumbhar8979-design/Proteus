@@ -6,11 +6,11 @@
 | Process | IHP SG13CMOS5L, 130 nm BiCMOS, 5 metal layers, via Tiny Tapeout |
 | Allocation | 8 × 4 tiles; die 1,724.16 × 710.64 µm (1,225,260 µm²) |
 | Clock | **32 MHz** (31.25 ns), single clock domain, fully static |
-| Core logic | **542,450 µm² mapped** (54.1% of the 8 × 4 allocation). The last hardened netlist placed 469,393 µm² (38.9% of a 1,208,170 µm² core) and predates this RTL |
+| Core logic | **542,450 µm² mapped** (54.1% of the 8 × 4 allocation). The last hardened netlist placed 469,393 µm² (38.9% of a 1,208,170 µm² core) and predates this RTL. The first 8 × 4 attempt placed 880,759 µm² (72.9%) and failed detailed routing |
 | Power | **8.71 mW** typical at 32 MHz, 25 °C (last hardened netlist) |
 | Pins | 24 digital I/O: 8 in, 8 out, 8 bidirectional with per-bit enable and open-drain |
 | Program store | 256 × 16 bit, host-loaded, volatile |
-| Status | **Silicon not fabricated.** Timing/power are from run 43957356626; the current RTL's area is a synthesis estimate and needs its own GDS run |
+| Status | **Silicon not fabricated.** Timing/power are from run 43957356626. The current RTL has no passing GDS run: its first 8 × 4 attempt failed detailed routing on Metal3 congestion, and a derated retry is in progress |
 | License | MIT |
 
 ---
@@ -21,7 +21,7 @@ Proteus-1 is a single-chip protocol emulator. It is not a collection of
 peripherals: it is an 8-bit, single-cycle CPU whose instruction set is built
 around pins, edges and exact cycle counts, so a protocol is a firmware image
 rather than a fixed block. After fabrication the chip can become a UART, an SPI
-controller, an I2C target, a PS/2 device, a JTAG master or a 32-entry logic
+controller, an I2C target, PS/2 device and host, a JTAG master or a 32-entry logic
 analyser, and can be reprogrammed again for the next role.
 
 Every ordinary instruction retires in one clock. There is no pipeline, no branch
@@ -30,11 +30,13 @@ measurement: `WAIT 417` is 417 clocks, every time. That determinism is the whole
 product — it is what lets bit-banging reach 76.8 kbaud with 0.08% error and what
 makes a captured waveform reproducible in simulation.
 
-The design occupies 54.1% of its granted 8 × 4 allocation before placement; at
-the 1.42x placed-to-mapped ratio the last hardened build showed, that is about
-64% of the core, with the rest left for the clock tree, routing and timing
-repair. The previous 128-word build placed 38.9%; the extra area now carries
-memory, the deeper stack and the capture trigger rather than fill.
+The design occupies 54.1% of its granted 8 × 4 allocation before placement. The
+first attempt placed 880,759 µm², 72.9% of the core, after timing repair added
+buffers; that left too little Metal3 capacity, global routing finished at 113.6%
+usage on that layer, and detailed routing stopped on an unconnected clock-leaf
+guide. A retry with Metal3 derated and congestion disallowed is in progress. The
+previous 128-word build placed 38.9%; the extra area carries memory, the deeper
+stack and the capture trigger rather than fill.
 
 **One image runs at a time.** There is one program counter and program memory
 holds one image, so the chip is a UART or an SPI controller or an I2C target,
@@ -126,7 +128,7 @@ Power scales with clock frequency and with how hard the firmware drives pins;
 | Mapped cells, current RTL | 542,450 µm² (54.1% of nominal 8 × 4) |
 | Placed standard cells, last hardened run | 469,393 µm² (38.9% core) |
 | Standard-cell instances, last hardened run | 28,191 (3,734 sequential) |
-| Placed estimate, current RTL | ≈770k µm² (≈64% core) at the 1.42x ratio |
+| Placed, first 8 × 4 attempt | 880,759 µm² (72.9% core); failed detailed routing |
 | DRC / LVS / antenna, last hardened run | 0 / 0 / 0 |
 
 ## 5. AC timing
@@ -224,13 +226,18 @@ Rates are for the 32 MHz clock and are set by firmware, not by fixed dividers.
 | SPI target | `spi_target.s`, `spi_target_mode1.s`–`spi_target_mode3.s` | firmware-paced | modes 0–3, four images |
 | I2C controller | `i2c_master.s`, `i2c_master_400k.s` | ~100 kHz / ~386 kHz | needs external pull-ups |
 | I2C target | `i2c_target.s` | address `0x28`, both rates | 7-bit addressing |
-| PS/2 device | `ps2_device.s` | ~10.5 kHz, 11-bit frame | **transmit only** |
+| PS/2 device | `ps2_device.s`, `ps2_receive.s` | ~10.5 kHz, 11-bit frame | transmit and receive |
 | JTAG master | `jtag_idcode.s` | firmware-paced | reads IDCODE; **no IR scan** |
 | USB low-speed framing | `usb_data_tx.s` | 21/22-clock dither, 1.506 Mbit/s | differential J/K on D-/D+, SE0 end-of-packet; rate inside ±1.5% |
 | Logic analyser | `capture_demo.s` | every clock | 32 entries, FIFO or roll, pattern trigger |
 
 ## 10. Errata and limitations
 
+1. **No current GDS for this RTL.** The hardened numbers in this datasheet are
+   from commit `18f08e0`, run 43957356626. The 256-word/128-byte/16-stack build
+   placed 880,759 µm² (72.9%), Metal3 reached 113.6% in global routing, and
+   detailed routing failed on `clknet_leaf_515_clk`. A derated retry is running;
+   until it passes, no current timing, power or DRC result exists.
 1. **No silicon.** Every number here is from static timing, power and DRC/LVS on
    the hardened netlist. Nothing on this part has been measured on a die.
 2. **The submitter's cached GDS has three flow warnings** at the slow corner —
@@ -240,7 +247,8 @@ Rates are for the 32 MHz clock and are set by firmware, not by fixed dividers.
    suppressed.
 3. **SPI target modes 0–3 are four firmware images.** There is no hardware SPI
    block; CPOL and CPHA are image choices, not runtime configuration.
-4. **PS/2 is transmit-only.** A keyboard/host receiver is not implemented.
+4. **PS/2 has no scan-code table or inhibit handling.** Both frame directions
+   are implemented in firmware.
 5. **JTAG is a master that reads IDCODE without an IR scan**, valid because
    IEEE 1149.1 puts IDCODE in the instruction register out of reset.
 6. **USB is a framing demonstration, not a PHY.** The bit rate is dithered inside
@@ -280,4 +288,4 @@ MIT-licensed.
 | Revision | Date | Basis |
 |---|---|---|
 | 1.0 | 2026-11-17 | First datasheet; numbers from run 43957356626, commit `18f08e0`, 8 × 4 hardening |
-| 1.1 | 2026-12-07 | 256 × 16 program, 128 × 8 data, 16-entry stack, capture trigger, SPI target modes 1–3; area re-measured at 542,450 µm² |
+| 1.1 | 2026-12-07 | 256 × 16 program, 128 × 8 data, 16-entry stack, capture trigger, SPI target modes 1–3, PS/2 receive; area re-measured at 542,450 µm² |

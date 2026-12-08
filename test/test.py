@@ -446,6 +446,39 @@ async def test_ps2_device(dut):
     await wait_for_uo(dut, 0x5A, limit=5000)
 
 
+async def ps2_host_send_ui(dut, value: int) -> None:
+    """Drive a host-to-device PS/2 frame on ui[0]=CLK, ui[1]=DATA.
+
+    ui[7] is the loader's CS and must stay high: pulling it low makes the
+    loader take the pins for a frame and stops the core.
+    """
+    cs = 0x80
+    dut.ui_in.value = cs | 0x03    # both lines idle high
+    await ClockCycles(dut.clk, 20)
+    dut.ui_in.value = cs | 0x02    # start bit: DATA low while CLK high
+    await ClockCycles(dut.clk, 20)
+    dut.ui_in.value = cs           # CLK falls: device sees the start bit
+    await ClockCycles(dut.clk, 40)
+    bits = [(value >> i) & 1 for i in range(8)]
+    parity = 1 - (sum(bits) & 1)    # odd parity
+    for bit in bits + [parity, 1]:
+        dut.ui_in.value = cs | 0x01 | (bit << 1)   # CLK high, DATA setup
+        await ClockCycles(dut.clk, 40)
+        dut.ui_in.value = cs | (bit << 1)          # CLK low: device samples
+        await ClockCycles(dut.clk, 40)
+
+
+@cocotb.test()
+async def test_ps2_receive(dut):
+    await reset_dut(dut)
+    await load_image(dut, load_source("ps2_receive.s"))
+    dut.ui_in.value = 0x83
+    await ClockCycles(dut.clk, 20)
+    await ps2_host_send_ui(dut, 0x5A)
+    await wait_for_uo(dut, 0x5A, limit=20000)
+    assert int(dut.uo_out.value) == 0x5A
+
+
 @cocotb.test()
 async def test_spi_master(dut):
     await reset_dut(dut)

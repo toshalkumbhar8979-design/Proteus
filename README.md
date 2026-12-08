@@ -17,7 +17,7 @@ specification**: every instruction retires in exactly one clock, `WAIT n` burns
 exactly `n` clocks, and a pin can be tested, toggled, or released open-drain in a
 single instruction, so a bit period is a number in the source rather than a
 property frozen at tape-out. That is what lets one 8×4 die be a UART, an SPI
-controller in all four modes, an I2C target at two rates, a PS/2 device and a JTAG
+controller in all four modes, an I2C target at two rates, PS/2 device and receiver, and a JTAG
 master with no mode switch, and what makes a new protocol an assembly file instead
 of a new chip. The unusual parts are the verification, the observability and the
 line-code hardware: `WAIT` and the pin edges are proved by formal invariants, the
@@ -41,7 +41,7 @@ wire crosses a block. Every arrow is a net that exists in
 ![Proteus-1 in five scenes: UART, I2C, PS/2, a USB data packet and the capture buffer, each recorded from its cocotb run](docs/images/demo.gif)
 
 *Recorded from five cocotb runs, not drawn: the first byte of the UART image at 417
-clocks per bit, the I2C controller open-drain with the target's ACK, a PS/2 device
+clocks per bit, the I2C controller open-drain with the target's ACK, PS/2 device and
 frame, the USB data packet with its NRZI stream, stuffed zeros and CRC-16, and the
 capture buffer filling in roll mode. Same die in every panel — only the image
 loaded over the loader changes. Rebuild with `python3
@@ -69,7 +69,7 @@ Protocol emulation is a **timing** problem, not a peripheral checklist.
 
 New protocols are firmware loaded over the configuration port after
 fabrication. The same chip can be a UART, an SPI controller in modes 0–3, an
-I2C target, a PS/2 device, a JTAG/SWD bit-banger, or a small logic analyzer.
+I2C target, a PS/2 device or host receiver, a JTAG/SWD bit-banger, or a small logic analyzer.
 
 ## Verified today
 
@@ -79,16 +79,16 @@ come from the passing [GDS run](https://github.com/toshalkumbhar8979-design/Prot
 | Item | Result |
 |---|---|
 | RTL | 6 Verilog-2001 modules, one clock, every flop reset or loaded before use |
-| Cocotb tests | **32/32 pass** (reset, loader, 256-word program/128-byte data/16-deep stack, ALU/memory, waits, timer, UART, SPI controller/target modes 0–3, I2C master/target 100/400 kHz, PS/2, JTAG master, capture + trigger + overflow + roll + 16-bit timestamp span, CRC-16/CRC-5, USB line code transmit and receive, a differential USB packet with SE0, opcode sweep, co-simulation) |
+| Cocotb tests | **33/33 pass** (reset, loader, 256-word program/128-byte data/16-deep stack, ALU/memory, waits, timer, UART, SPI controller/target modes 0–3, I2C master/target 100/400 kHz, PS/2 both directions, JTAG master, capture + trigger + overflow + roll + 16-bit timestamp span, CRC-16/CRC-5, USB line code transmit and receive, a differential USB packet with SE0, opcode sweep, co-simulation) |
 | RTL vs ISS | all 128 opcode/subop encodings executed in lock-step, plus 1,000 randomized cycles; every architecturally visible register compared |
 | Assembler/ISS tests | **9/9 pass** |
 | Synthesis | **542,450 µm²** mapped IHP `typ_1p20V_25C` cells: 54.1% of the 8×4 allocation (72% of a 6×4 tile set, for comparison) |
 | Latches / multiply / divide | none (`check -assert` passes) |
 | Lint | Verilator `-Wall`: three warnings (two name-shadowing in the CRC functions, one unused `N` flag); none affect synthesis |
-| GDS / precheck | **last completed run (commit `18f08e0`) was clean**: 0 DRC errors, 0 LVS errors, precheck and gate-level test passed; the current RTL's run is in progress |
+| GDS / precheck | **last completed run (commit `18f08e0`) was clean**: 0 DRC errors, 0 LVS errors, precheck and gate-level test passed. The current RTL's first 8×4 attempt (run 47904837019) **failed detailed routing**: Metal3 finished at 113.6% usage. A retry with Metal3 derated 20% and congestion disallowed is running |
 | Post-route timing | **32 MHz passes all three corners**: slow-corner setup slack **+8.90 ns**, 0 violating paths, hold positive everywhere |
-| Hardened area | **1,724 × 711 µm** 8×4 die, 469,393 µm² of placed cells (38.9% of a 1,208,170 µm² core), 8.71 mW typical at 32 MHz — last signoff, predating the memory/stack/trigger change; the current RTL maps to 542,450 µm² (≈64% placed estimate) and needs its own run |
-| Gate-level | **23/23 pin-level tests pass** on the post-place-and-route netlist (last hardened run; the current suite adds six pin-level tests, so the next run will exercise 29); the three white-box co-simulation tests are skipped by design |
+| Hardened area | **1,724 × 711 µm** 8×4 die, 469,393 µm² of placed cells (38.9% of a 1,208,170 µm² core), 8.71 mW typical at 32 MHz — last signoff, predating the memory/stack/trigger change; the current RTL's first attempt placed 880,759 µm² (72.9%) and failed detailed routing, so there is no current signoff yet |
+| Gate-level | **23/23 pin-level tests pass** on the post-place-and-route netlist (last hardened run; the current suite adds seven pin-level tests, so the next run will exercise 30); the three white-box co-simulation tests are skipped by design |
 | Formal | **6 invariants proved** with yosys SAT, bounded and by induction (PC freeze, timer monotonicity, FIFO bound, loader frame isolation, idle outputs, CALL/RET return stack) |
 | FPGA portability | ECP5 25k: 1,611 LUT4 (6%), 544 FF (2%), **65.9 MHz** against the 32 MHz target — mapped and routed, no board needed |
 
@@ -112,7 +112,7 @@ chip. Rebuild with `make die` after
 ## One core, every protocol
 
 There is no UART block, no SPI block, no I2C block. The table below is the same
-core running seventeen different images across ten protocol roles.
+core running eighteen different images across ten protocol roles.
 Every row is a cocotb test against the RTL through the real loader, not a
 hand-written waveform.
 
@@ -125,6 +125,7 @@ hand-written waveform.
 | I2C | controller | ~100 kHz and ~386 kHz (156 and 38-clock half periods) | open-drain `uio`, `WAIT` per phase | `test_i2c_master`, `test_i2c_master_400k` |
 | I2C | target | 100 kHz and 400 kHz | open-drain ACK, edge waits on SCL | `test_i2c_target`, `test_i2c_target_400k` |
 | PS/2 | device | ~10.5 kHz (9 × `WAIT 167`) | open-drain clock and data, odd parity | `test_ps2_device` |
+| PS/2 | device receiver | host-paced | sample DATA on the falling edge, start/8 data/parity/stop | `test_ps2_receive` |
 | JTAG | master | TCK half period from `WAIT` | TAP walk to Shift-DR, 32-bit DR scan | `test_jtag_idcode` |
 | USB low speed | data packet | 21/22-clock dither, 1.506 Mbit/s (inside ±1.5%) | `SER_LD`/`SER_NEXT` line code, `SER_JK` differential pair on D-/D+, SE0 end-of-packet, `CRC16_ADD`/`LO`/`HI` payload CRC | `test_usb_data_packet` |
 | USB low speed | packet receiver | 21 clocks per bit | `RX_RST`/`RX_BIT` undo NRZI and stuffing, violation latched | `test_nrzi_receive` |
@@ -222,6 +223,7 @@ because ASIC RAM powers up undefined.
 | [`i2c_master_400k.s`](programs/i2c_master_400k.s) | Same exchange at ~400 kHz; SCL period is measured by the test |
 | [`i2c_target.s`](programs/i2c_target.s) | Target role, address `0x50`, open-drain ACK |
 | [`ps2_device.s`](programs/ps2_device.s) | PS/2 device transmit: 11-bit frame, odd parity, open-drain clock/data |
+| [`ps2_receive.s`](programs/ps2_receive.s) | PS/2 device receive: host clock on `ui_in[0]`, data on `ui_in[1]`, 11-bit frame |
 | [`jtag_idcode.s`](programs/jtag_idcode.s) | JTAG master: resets a TAP, walks to Shift-DR, clocks 32 bits, checks a default IDCODE |
 | [`capture_demo.s`](programs/capture_demo.s) | Capture FIFO records pin changes, firmware drains it |
 | [`capture_span.s`](programs/capture_span.s) | Two `ui[2]` edges 300 clocks apart; proves the 16-bit capture timestamp span |
@@ -300,7 +302,7 @@ There is no SRAM macro, no interrupt controller, and no data-memory readback
 command. The first hardened run passed DRC, LVS, and antenna checks but missed
 post-route setup at 48 MHz; the design was retimed to 32 MHz and the rerun
 **passed**, with +8.90 ns of slow-corner setup slack and zero violating paths.
-The last completed GDS and gate-level jobs are green; the current RTL's run is in progress. See
+The last completed GDS and gate-level jobs are green. The current RTL's first 8×4 attempt failed detailed routing on Metal3 congestion; a derated retry is running, so no current timing or area signoff is claimed. See
 [`docs/verification.md`](docs/verification.md) for the exact numbers and the
 honest list of unproven items, and the
 [submission checklist](docs/submission-checklist.md#bottom-line) for what is

@@ -83,7 +83,8 @@
 {\footnotesize\itshape Timing, power and DRC/LVS come from the signed-off netlist
 of run \texttt{43957356626}, commit \texttt{18f08e0}; that netlist predates the
 256-word memory, 128-byte data memory, 16-entry stack and capture trigger. The
-current RTL's area is a synthesis estimate (542,450\,\umsq) and needs its own GDS
+first 8 \(\times\) 4 attempt placed 880,759\,\umsq{} (72.9\,\%) and failed detailed
+routing; a derated retry is in progress
 run. Nothing here has been measured on a die.}
 
 % ------------------------------------------------------------------ section 1
@@ -93,7 +94,7 @@ Proteus-1 is a single-chip protocol emulator. It is not a collection of
 peripherals: it is an 8-bit, single-cycle CPU whose instruction set is built
 around pins, edges and exact cycle counts, so a protocol is a firmware image
 rather than a fixed block. After fabrication the part becomes a UART, an SPI
-controller, an I2C target, a PS/2 device, a JTAG master or a 32-entry logic
+controller, an I2C target, PS/2 device and host, a JTAG master or a 32-entry logic
 analyser, and can be reprogrammed again for the next role.
 
 There is no pipeline, no branch penalty and no hidden wait state: every ordinary
@@ -233,7 +234,7 @@ Mapped (current) & 542,450\,\umsq\\
 \quad of 8 \(\times\) 4 & 54.1\,\%\\
 Placed (last run) & 469,393\,\umsq\\
 \quad utilisation & 38.9\,\%\\
-Placed estimate & \mbox{$\approx$770k\,\umsq} (64\,\%)\\
+Placed, first attempt & 880,759\,\umsq{} (72.9\,\%); DRT failed\\
 Std cells (last run) & 28,191\\
 Seq cells (last run) & 3,734\\
 DRC / LVS / antenna & 0 / 0 / 0\\
@@ -385,7 +386,7 @@ SPI controller & \texttt{spi\_master.s}, \texttt{\_cpol1.s} & firmware-paced & m
 SPI target & \texttt{spi\_target*.s} & firmware-paced & modes 0--3, four images\\
 I2C controller & \texttt{i2c\_master.s}, \texttt{\_400k.s} & 100\,kHz / 386\,kHz & external pull-ups\\
 I2C target & \texttt{i2c\_target.s} & same two rates & address \texttt{0x28}\\
-PS/2 device & \texttt{ps2\_device.s} & 10.5\,kHz & \textbf{transmit only}\\
+PS/2 device & \texttt{ps2\_device.s}, \texttt{ps2\_receive.s} & 10.5\,kHz & transmit and receive\\
 JTAG master & \texttt{jtag\_idcode.s} & firmware-paced & reads IDCODE, \textbf{no IR scan}\\
 USB framing & \texttt{usb\_data\_tx.s} & 21/22-clock dither & differential J/K, SE0, rate inside 1.5\,\%\\
 Logic analyser & \texttt{capture\_demo.s} & every clock & 32 entries, FIFO or roll, pattern trigger\\
@@ -397,6 +398,12 @@ Logic analyser & \texttt{capture\_demo.s} & every clock & 32 entries, FIFO or ro
 \section{Errata and limitations}
 
 \begin{enumerate}
+  \item \textbf{No current GDS for this RTL.} The hardened numbers are from
+        commit \texttt{18f08e0}, run 43957356626. The 256-word/128-byte/16-stack
+        build placed 880,759\,\umsq{} (72.9\,\%), Metal3 reached 113.6\,\% in
+        global routing, and detailed routing failed on
+        \texttt{clknet\_leaf\_515\_clk}. A derated retry is running; until it
+        passes, no current timing, power or DRC result exists.
   \item \textbf{No silicon.} Every number is from static timing, power and
         DRC/LVS on the hardened netlist. Nothing has been measured on a die.
   \item \textbf{Three classes of flow warning} at the slow corner: 41 max-slew
@@ -406,8 +413,8 @@ Logic analyser & \texttt{capture\_demo.s} & every clock & 32 entries, FIFO or ro
   \item \textbf{SPI target modes 0--3 are four firmware images.} There is no
         hardware SPI block; CPOL and CPHA are image choices, not runtime
         configuration.
-  \item \textbf{PS/2 is transmit-only.} A keyboard or host receiver is not
-        implemented.
+  \item \textbf{PS/2 has no scan-code table or inhibit handling.} Both frame
+        directions are implemented in firmware.
   \item \textbf{JTAG is a master that reads IDCODE} without an IR scan, valid
         because IEEE 1149.1 places IDCODE in the instruction register out of reset.
   \item \textbf{USB is line code and packet structure}, not a compliant PHY: the
@@ -458,7 +465,7 @@ MIT-licensed.
 \textbf{Revision} & \textbf{Date} & \textbf{Basis}\\
 \midrule
 1.0 & 2026-11-17 & First datasheet; 8 \(\times\) 4 signoff from run \texttt{43957356626}, commit \texttt{18f08e0}\\
-1.1 & 2026-12-07 & 256 \(\times\) 16 program, 128 \(\times\) 8 data, 16-entry stack, capture trigger, SPI target modes 1--3; area 542,450\,\umsq\\
+1.1 & 2026-12-07 & 256 \(\times\) 16 program, 128 \(\times\) 8 data, 16-entry stack, capture trigger, SPI target modes 1--3, PS/2 receive; area 542,450\,\umsq\\
 \bottomrule
 \end{tabularx}
 \end{center}
