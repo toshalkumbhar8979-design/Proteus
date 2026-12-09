@@ -132,7 +132,7 @@ The hardened figures below are from the signed-off **8×4** build of commit
 CRC registers, the line coder and the receiver. The current RTL adds the
 256-word program memory, 128-byte data memory, 16-entry stack and capture
 trigger; its first GDS attempt failed detailed routing on Metal3 congestion, a
-derated retry is running, and the 542,450 µm² figure above is a synthesis
+retry with fewer hold buffers and capped DRT iterations is running, and the 542,450 µm² figure above is a synthesis
 estimate until a run lands.
 
 The design is hardened, not just synthesized. The Tiny Tapeout GDS action

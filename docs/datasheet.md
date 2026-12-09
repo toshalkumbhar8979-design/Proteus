@@ -10,7 +10,7 @@
 | Power | **8.71 mW** typical at 32 MHz, 25 °C (last hardened netlist) |
 | Pins | 24 digital I/O: 8 in, 8 out, 8 bidirectional with per-bit enable and open-drain |
 | Program store | 256 × 16 bit, host-loaded, volatile |
-| Status | **Silicon not fabricated.** Timing/power are from run 43957356626. The current RTL has no passing GDS run: its first 8 × 4 attempt failed detailed routing on Metal3 congestion, and a derated retry is in progress |
+| Status | **Silicon not fabricated.** Timing/power are from run 43957356626. The current RTL has no passing GDS run: its first 8 × 4 attempt failed detailed routing on Metal3 congestion, and a retry with fewer hold buffers and capped DRT iterations is in progress |
 | License | MIT |
 
 ---
