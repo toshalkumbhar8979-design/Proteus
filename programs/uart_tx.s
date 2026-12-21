@@ -4,7 +4,7 @@
 ; (0.08% error, well inside the 2-3% a real UART tolerates). The bit period is
 ; kept exact by accounting for the two instructions around each WAIT:
 ;
-;   start bit: OUT (1) + WAIT(255) + WAIT(160) = 417
+;   start bit: OUT (1) + WAIT(255) + WAIT(160) + ROR(1) = 417
 ;   data bit : ROR(1) + OUT(1) + WAIT(255+158) + DEC(1) + JNZ(1) = 417
 ;   stop bit : last data OUT + WAIT(413) + DEC + JNZ + NOP = 417
 ;

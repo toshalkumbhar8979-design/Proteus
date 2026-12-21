@@ -14,6 +14,7 @@
 \documentclass[border=10pt]{standalone}
 
 \usepackage[T1]{fontenc}
+\usepackage{fix-cm}
 \usepackage[scaled=0.88]{helvet}
 \renewcommand{\familydefault}{\sfdefault}
 \usepackage{tikz}
@@ -66,7 +67,7 @@
 % =========================================================== host loader (left)
 \node[unit, minimum width=3.30cm, minimum height=1.95cm, text width=3.00cm] (loader) at (2.55,7.02)
   {{\ttl CFG SPI TARGET}\\[1pt]
-   {\textcolor{quiet}{host loader}}\\[2.5pt]
+   {\textcolor{quiet}{host loader $\cdot$ 2-FF sync}}\\[2.5pt]
    32-bit frame\\
    \{cmd, addr, d[15:0]\}\\[1pt]
    {\textcolor{quiet}{MISO readback}}};
@@ -88,7 +89,7 @@
 \node[anchor=base west, font=\sffamily\bfseries\fontsize{7.4}{8.4}\selectfont, text=ink, inner sep=0pt]
   at (4.80,8.26) {PROTEUS CORE};
 \node[anchor=base east, font=\sffamily\fontsize{6.0}{7.0}\selectfont, text=quiet, inner sep=0pt]
-  at (15.40,8.26) {one instruction per enabled clock};
+  at (15.40,8.26) {ISA 1.2 $\cdot$ one clock per ordinary instruction};
 
 \node[coreunit, minimum width=2.55cm, minimum height=2.36cm, text width=2.30cm] (pcstk) at (6.125,6.80)
   {{\ttl PC + STACK}\\[2pt] pc[7:0]\\ 16-deep return\\ CALL / RET};
@@ -100,7 +101,7 @@
   {{\ttl ALU \textperiodcentered{} REGISTERS}\\[2pt] A X Y \textperiodcentered{} Z C N\\ add, sub, logic\\ shift, bit};
 
 \node[coreunit, minimum width=2.25cm, minimum height=2.36cm, text width=2.00cm] (tmr) at (14.225,6.80)
-  {{\ttl TIMER \textperiodcentered{} WAITS}\\[2pt] 16-bit counter\\ WAIT n\\ WAIT\_PIN, EDGE};
+  {{\ttl TIMER \textperiodcentered{} WAITS}\\[2pt] 16-bit counter\\ WAIT, PIN, EDGE\\ PIN\_LIMIT};
 
 \draw[flow] (7.40,6.80) -- (7.65,6.80);
 \draw[flow] (10.05,6.80) -- (10.30,6.80);
@@ -108,10 +109,10 @@
 
 % ================================================= pins and pads (right column)
 \node[unit, minimum width=2.60cm, minimum height=1.60cm, text width=2.30cm] (pinreg) at (17.85,6.20)
-  {{\ttl PIN REGISTERS}\\[2pt] uo\_out, uio\_out\\ uio\_oe, uio\_od};
+  {{\ttl PIN REGISTERS}\\[2pt] UO replay mask\\ UIO data, OE, OD};
 
 \node[unit, minimum width=2.60cm, minimum height=1.05cm, text width=2.30cm] (sync) at (17.85,8.075)
-  {{\ttl 2-FF SYNC}\\[1.5pt] ui\_in, uio\_in};
+  {{\ttl PIN SAMPLES}\\[1.5pt] ui\_in, uio\_in};
 
 \node[padunit, minimum width=2.05cm, minimum height=4.30cm, text width=1.75cm] (pads) at (20.925,7.00)
   {{\ttl PAD RING}\\[3pt]
@@ -119,20 +120,26 @@
    per-bit OE\\ and OD\\[3pt]
    {\textcolor{quiet}{24 pins}}};
 
-% ===================================================== protocol helpers (below)
-\node[unit, minimum width=4.10cm, minimum height=1.95cm, text width=3.80cm] (helpers) at (8.35,2.775)
+% ==================================================== protocol and event units
+\node[unit, minimum width=3.40cm, minimum height=2.02cm, text width=3.15cm] (helpers) at (6.30,2.95)
   {{\ttl PROTOCOL HELPERS}\\[2pt]
-   CRC-16/USB \textperiodcentered{} per byte\\[1pt]
-   CRC-5/USB \textperiodcentered{} per bit\\[1pt]
-   {\textcolor{quiet}{NRZI + bit stuffing}}};
+   CRC-16/USB per byte\\ CRC-5/USB per bit\\[1pt]
+   {\textcolor{quiet}{NRZI transmit and receive}}\\
+   {\textcolor{quiet}{bit stuffing and error check}}};
 
-% ============================================================= capture (below)
-\node[unit, minimum width=4.40cm, minimum height=1.95cm, text width=4.10cm] (capture) at (13.45,2.775)
-  {{\ttl CAPTURE BUFFER}\\[2pt]
-   32 $\times$ 32 entries\\[1pt]
+\node[unit, minimum width=4.15cm, minimum height=2.02cm, text width=3.90cm] (capture) at (10.875,2.95)
+  {{\ttl CAPTURE + EVENT TABLE}\\[2pt]
+   32 $\times$ 32 bits \textperiodcentered{} FIFO or roll\\
    \{timer[15:0], uio\_in, ui\_in\}\\[1pt]
-   {\textcolor{quiet}{FIFO or roll \textperiodcentered{} trigger: mask, val}}\\[1pt]
-   {\textcolor{quiet}{status: full, count \textperiodcentered{} armed, fired}}};
+   {\textcolor{quiet}{16-bit masked trigger}}\\
+   {\textcolor{quiet}{level, entry, exit, stable match}}};
+
+\node[unit, minimum width=4.35cm, minimum height=2.02cm, text width=4.10cm] (play) at (15.975,2.95)
+  {{\ttl EVENT SCHEDULER}\\[2pt]
+   16-bit cursor \textperiodcentered{} UI or UIO byte\\
+   indexed XOR fault injection\\[1pt]
+   {\textcolor{quiet}{per-bit output selection}}\\
+   {\textcolor{quiet}{hold last sample until release}}};
 
 % ======================================================================== nets
 
@@ -160,40 +167,41 @@
 \draw[data] (15.60,6.20) -- (16.55,6.20);
 \draw[data] (19.15,6.20) -- (19.90,6.20);
 
-% pads back in through the synchroniser, then into the core
+% protocol inputs are sampled directly by the core
 \draw[data] (19.90,8.05) -- (19.15,8.05);
 \draw[data] (16.55,8.05) -- (15.60,8.05);
 
-% pads down to the capture front end
-\draw[data] (21.00,4.85) -- (21.00,3.05) -- (15.65,3.05);
-\node[sig, anchor=south] at (18.30,3.12) {24 pads};
+% Pads provide 16 sampled inputs. The lower bus passes below the scheduler.
+\draw[data] (21.00,4.85) -- (21.00,1.52) -- (10.875,1.52) -- (capture.south);
+\node[sig, anchor=south] at (15.975,1.53) {ui\_in[7:0], uio\_in[7:0]};
 
-% helper opcodes down from the core, and the capture control beside them
-\draw[ctl] (7.60,5.15) -- (7.60,3.75);
-\node[sig, anchor=east] at (7.48,4.48) {CRC, SER};
-
-% capture enable and pop from the core, and the popped entry back
-\draw[ctl] (14.60,5.15) -- (14.60,3.75);
-\node[sig, anchor=west] at (14.72,4.48) {CAP\_EN, CAP\_POP, QUAL};
-\draw[data] (13.20,3.75) -- (13.20,5.15);
-\node[sig, anchor=east] at (13.05,4.48) {ui\_in, uio\_in};
+% Commands from the core and status or samples returned to the core.
+\draw[ctl] (6.95,5.15) -- (6.95,3.96);
+\node[sig, anchor=east] at (6.88,4.55) {CRC, SER, RX};
+\draw[data] (9.50,3.96) -- (9.50,5.15);
+\node[sig, anchor=west] at (9.57,4.55) {head, status};
+\draw[ctl] (12.03,5.15) -- (12.03,3.96);
+\node[sig, anchor=west] at (12.10,4.55) {CAP, QUAL};
+\draw[ctl] (14.55,5.15) -- (14.55,3.96);
+\node[sig, anchor=west] at (14.62,4.55) {EVENT};
+\draw[data] (capture.east) -- (play.west);
+\bustick{13.375,2.95}
+\node[sig, anchor=south] at (13.375,3.02) {32};
+\draw[data] (17.85,3.96) -- (pinreg.south);
+\node[sig, anchor=west] at (17.93,4.60) {UO[7:0]};
 
 % ------------------------------------------------------------------- footnotes
-\node[anchor=north west, text width=4.80cm, align=left,
+\node[anchor=north west, text width=3.34cm, align=left,
       font=\sffamily\fontsize{6.4}{7.9}\selectfont, text=body, inner sep=0pt]
   at (0.90,4.62)
-  {Every ordinary instruction retires in one clock; only \texttt{WAIT}, \texttt{WAIT\_PIN},
-   \texttt{WAIT\_EDGE} and \texttt{HALT} hold the PC.\\
-   Pads pass through two flip-flops before any logic samples them, and every
-   flop has a defined reset value.\\
-   Protocol roles are firmware images loaded over the SPI target port after
-   fabrication.};
+  {Firmware selects the protocol and sets the pin wait limit. A zero limit waits indefinitely.\\[4pt]
+   Capture and replay share one table. Playback runs during \texttt{WAIT} and \texttt{HALT}. The trace stays intact.};
 
 % ---------------------------------------------------------------------- legend
-\draw[data] (16.30,2.10) -- (17.10,2.10);
-\node[sig, anchor=west] at (17.20,2.10) {data path};
-\draw[ctl] (16.30,1.62) -- (17.10,1.62);
-\node[sig, anchor=west] at (17.20,1.62) {control, enable, write};
+\draw[data] (18.51,3.44) -- (19.10,3.44);
+\node[sig, anchor=west] at (19.16,3.44) {data path};
+\draw[ctl] (18.51,2.82) -- (19.10,2.82);
+\node[sig, anchor=west] at (19.16,2.82) {control};
 
 \end{tikzpicture}
 \end{document}

@@ -23,11 +23,12 @@ sys.path.insert(0, str(ROOT / "tools"))
 import proteus_isa as isa  # noqa: E402
 from proteus_asm import AsmError, Image, assemble  # noqa: E402
 from proteus_iss import ProteusISS  # noqa: E402
+from proteus_replay import replay_source  # noqa: E402
 
 CLK_NS = 10                  # 100 MHz simulation clock
 SPI_HALF = 4                 # SCK half-period in clocks (<= clk/4 requirement)
 
-# The hardened netlist is flattened, so the three white-box tests that read
+# The hardened netlist is flattened, so the four white-box tests that read
 # core registers cannot run against it. They stay enabled for every RTL run;
 # the gate-level run executes the pin-level tests instead. test/Makefile
 # exports GATES=yes for the gate-level branch.
@@ -42,8 +43,9 @@ def ui_word(cs: int, sck: int, mosi: int, low: int = 0) -> int:
     return ((cs & 1) << CS_BIT) | ((sck & 1) << SCK_BIT) | ((mosi & 1) << MOSI_BIT) | (low & 0x1F)
 
 
-async def reset_dut(dut) -> None:
-    cocotb.start_soon(Clock(dut.clk, CLK_NS, unit="ns").start())
+async def reset_dut(dut, *, start_clock=True) -> None:
+    if start_clock:
+        cocotb.start_soon(Clock(dut.clk, CLK_NS, unit="ns").start())
     dut.ena.value = 1
     dut.ui_in.value = ui_word(1, 0, 0)
     dut.sda_pull.value = 0
@@ -170,6 +172,50 @@ async def test_loader_readback(dut):
 
 
 @cocotb.test()
+async def test_loader_max_rate_and_reset(dut):
+    """Back-to-back frames at clk/4, a software restart and a chip reset."""
+    await reset_dut(dut)
+    dut.ui_in.value = ui_word(0, 0, 0)
+    await ClockCycles(dut.clk, 4)
+
+    async def transfer(word):
+        reply = 0
+        for index in range(31, -1, -1):
+            bit = (word >> index) & 1
+            dut.ui_in.value = ui_word(0, 0, bit)
+            await ClockCycles(dut.clk, 2)
+            reply = (reply << 1) | (int(dut.uo_out.value) >> 7)
+            dut.ui_in.value = ui_word(0, 1, bit)
+            await ClockCycles(dut.clk, 2)
+        return reply >> 16
+
+    # Alternating bits expose a one-cycle misalignment between SCK and MOSI.
+    await transfer(0x01FFA55A)
+    await transfer(0x017F5AA5)
+    await transfer(0x04FF0000)
+    assert await transfer(0x047F0000) == 0xA55A
+    assert await transfer(0) == 0x5AA5
+    dut.ui_in.value = ui_word(0, 0, 0)
+    await ClockCycles(dut.clk, 2)
+    dut.ui_in.value = ui_word(1, 0, 0)
+    await ClockCycles(dut.clk, 4)
+
+    image = assemble("LD A, (127)\nOUT UO, A\nHALT")
+    await spi_frame(dut, 0x02, 127, 0x36)
+    await load_image(dut, image)
+    await wait_for_uo(dut, 0x36, limit=30)
+    await spi_frame(dut, 0x03, 0, 0)
+    assert await read_program_word(dut, 255) == 0xA55A
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 4)
+    dut.rst_n.value = 1
+    await ClockCycles(dut.clk, 4)
+    assert await read_program_word(dut, 255) == 0
+    await load_image(dut, assemble("LD A, (127)\nADD A, 1\nOUT UO, A\nHALT"))
+    await wait_for_uo(dut, 1, limit=30)
+
+
+@cocotb.test()
 async def test_selftest_basic(dut):
     await reset_dut(dut)
     image = load_source("selftest_basic.s")
@@ -226,7 +272,7 @@ async def test_data_high_byte(dut):
 
 @cocotb.test()
 async def test_stack_depth_16(dut):
-    """Nine nested calls return through a 16-entry stack; eight would wrap."""
+    """Cross the old eight-entry boundary, then check all sixteen returns."""
     src = """
         LDI A, 0
         CALL s1
@@ -272,6 +318,16 @@ s9:
     await load_image(dut, assemble(src))
     await wait_for_uo(dut, 0x2D, limit=500)
     assert int(dut.uo_out.value) == 0x2D
+
+    # Fill every slot so SP wraps to zero. Emit a distinct value after
+    # each return to catch a skipped frame even if execution reaches HALT.
+    lines = ["CALL level1", "OUT UO, 1", "HALT"]
+    for level in range(1, 16):
+        lines.extend([f"level{level}:", f"CALL level{level + 1}",
+                      f"OUT UO, {level + 1}", "RET"])
+    lines.extend(["level16:", "RET"])
+    await load_image(dut, assemble("\n".join(lines)))
+    assert await collect_uo_changes(dut, 1, limit=100) == list(range(16, 0, -1))
 
 
 @cocotb.test()
@@ -1002,6 +1058,47 @@ async def test_usb_data_packet(dut):
 
 
 @cocotb.test()
+async def test_capture_replay(dut):
+    """Capture a waveform, reprogram through the loader and compare pin timing."""
+    await reset_dut(dut)
+    await load_image(dut, load_source("capture_export.s"))
+    await wait_for_uo(dut, 0xA5)
+    dut.ui_in.value = 0x90  # Trigger on bit 4, loader CS stays high.
+    await ClockCycles(dut.clk, 8)
+    edges = [(0, 1), (1, 7), (258, 3), (675, 9), (684, 0)]
+    previous = 0
+    for tick, value in edges:
+        if tick > previous:
+            await ClockCycles(dut.clk, tick - previous)
+        dut.ui_in.value = 0x90 | value
+        previous = tick
+    await ClockCycles(dut.clk, 8)
+    dut.ui_in.value = 0x80
+
+    raw = bytearray()
+    last = 0
+    for _ in range(800):
+        await RisingEdge(dut.clk)
+        strobe = int(dut.uio_out.value) & int(dut.uio_oe.value) & 1
+        if strobe and not last:
+            raw.append(int(dut.uo_out.value))
+        last = strobe
+    assert raw and raw[0] == len(edges) + 1, raw
+    await load_image(dut, assemble(replay_source(raw)), settle=0)
+    observed = []
+    last = 0
+    for tick in range(740):
+        await RisingEdge(dut.clk)
+        value = int(dut.uo_out.value)
+        if value != last:
+            if not observed:
+                origin = tick
+            observed.append((tick - origin, value))
+            last = value
+    assert observed == edges
+
+
+@cocotb.test()
 async def test_capture_timestamp_span(dut):
     """A gap longer than 256 clocks keeps its true length in the timestamp."""
     await reset_dut(dut)
@@ -1329,10 +1426,183 @@ def core_matches_iss(core, iss) -> tuple[bool, str]:
         ("qual_val", int(core.u_capture.qual_val.value), iss.cap_qual_val),
         ("cap_fired", int(core.u_capture.fired.value), iss.cap_fired),
     ]
+    pairs.extend([
+        ("visible_uo", int(core.uo_out.value), iss.visible_uo),
+        ("pin_limit", int(core.pin_limit.value), iss.pin_limit),
+        ("timed_out", int(core.timed_out.value), iss.timed_out),
+        ("event_status", int(core.event_status.value), iss.event_bits),
+        ("drive_value", int(core.drive_value.value), iss.drive_value),
+    ])
+    for field in ("trig_mode", "streak", "cursor", "event_index", "play_ptr",
+                  "mask", "fault_mask", "fault_index", "prev_match", "source_hi"):
+        pairs.append((field, int(getattr(core.u_capture, field).value), getattr(iss, field)))
     for name, rtl, model in pairs:
         if rtl != model:
             return False, f"{name}: RTL={rtl} ISS={model}"
     return True, ""
+
+
+@cocotb.test()
+async def test_scheduled_fault(dut):
+    """The overlay preserves CPU-owned bits, flips one symbol and runs at HALT."""
+    await reset_dut(dut)
+    await load_image(dut, load_source("event_fault.s"))
+    await wait_for_uo(dut, 0x81, limit=60)
+    for tick in range(1, 18):
+        await RisingEdge(dut.clk)
+        assert int(dut.uo_out.value) == (0x46 if tick < 12 else 0x43), tick
+
+
+@cocotb.test()
+async def test_autonomous_replay(dut):
+    """Reproduce adjacent and widely spaced transitions without a second upload."""
+    await reset_dut(dut)
+    await load_image(dut, load_source("autonomous_replay.s"))
+    await wait_for_uo(dut, 0xA5, limit=60)
+    dut.ui_in.value = 0x90
+    await ClockCycles(dut.clk, 8)
+    trace = [(0, 0x11), (1, 0x17), (258, 0x13), (675, 0x19), (684, 0)]
+    last = 0
+    for tick, value in trace:
+        if tick > last:
+            await ClockCycles(dut.clk, tick - last)
+        dut.ui_in.value = 0x80 | value
+        last = tick
+    await wait_for_uo(dut, 0x11, limit=40)
+    expected = dict(trace)
+    value = expected[0]
+    for tick in range(1, 700):
+        await RisingEdge(dut.clk)
+        value = expected.get(tick, value)
+        assert int(dut.uo_out.value) == value, tick
+
+    # Exercise all 32 slots at one event per clock. The last slot must
+    # terminate playback even as the five-bit event index wraps to zero.
+    schedule = "\n".join(f"LDI Y, {i}\nEV_PUSH {i + 1}" for i in range(32))
+    await load_image(dut, assemble(schedule + "\nEV_PLAY 0\nHALT"))
+    await wait_for_uo(dut, 1, limit=90)
+    for tick in range(1, 36):
+        await RisingEdge(dut.clk)
+        assert int(dut.uo_out.value) == min(tick + 1, 32), tick
+
+
+@cocotb.test()
+async def test_trigger_timeout(dut):
+    """Reject a two-clock glitch and distinguish a missing edge from a late reply."""
+    await reset_dut(dut)
+    for response_delay in (None, 15, 63):
+        dut.ui_in.value = 0x80
+        await load_image(dut, load_source("pin_guard.s"))
+        await wait_for_uo(dut, 0xA5, limit=50)
+        dut.ui_in.value = 0x81
+        await ClockCycles(dut.clk, 2)
+        dut.ui_in.value = 0x80
+        await ClockCycles(dut.clk, 20)
+        assert int(dut.uo_out.value) == 0xA5
+        dut.ui_in.value = 0x81
+        await wait_for_uo(dut, 0x55, limit=20)
+        if response_delay is not None:
+            # Driving after 63 clocks places the edge on sample 64.
+            await ClockCycles(dut.clk, response_delay)
+            dut.ui_in.value = 0x83
+            await wait_for_uo(dut, 0xC3, limit=12)
+        else:
+            for tick in range(1, 70):
+                await RisingEdge(dut.clk)
+                assert int(dut.uo_out.value) == (0x55 if tick < 69 else 0xE1), tick
+
+    # Arm while UI0 matches zero. Leaving the match fires the exit trigger.
+    await load_image(dut, assemble("""
+        LDI A, 1
+        QUAL_MASK 0
+        TRIG_MODE 2
+        CAP_EN 5
+    poll:
+        QUAL_STAT
+        OUT UO, A
+        JMP poll
+    """))
+    await wait_for_uo(dut, 1, limit=30)
+    await ClockCycles(dut.clk, 6)
+    assert int(dut.uo_out.value) == 1
+    dut.ui_in.value = 0x81
+    await wait_for_uo(dut, 2, limit=8)
+
+
+@cocotb.test()
+async def test_replay_conflict_and_release(dut):
+    """The clocked overlay protects its table, releases the port and can replay again."""
+    await reset_dut(dut)
+    image = assemble("""
+        LDI A, 0x32
+        EV_PUSH 0x11
+        LDI A, 0x53
+        LDI Y, 8
+        EV_PUSH 0x22
+        OUT UO, 0x77
+        EV_PLAY 1
+        CAP_POP
+        EV_PUSH 0xFF
+        EV_STAT
+        OUT UO, A
+        WAIT 8
+        EV_STOP
+        CAP_STATUS
+        OUT UO, A
+        EV_PLAY 0
+        HALT
+    """)
+    await load_image(dut, image)
+    seen = await collect_uo_changes(dut, 0x22, limit=65)
+    assert seen == [0x77, 0x32, 0x53, 0x13, 2, 0x11, 0x22], seen
+
+
+@cocotb.test(skip=GATE_LEVEL)
+async def test_event_cosim(dut):
+    """Compare a wrapped event schedule, persistent faults and timeouts cycle by cycle."""
+    await reset_dut(dut)
+    image = assemble("""
+        EV_PLAY 0
+        EV_STAT
+        EV_STOP
+        LDI X, 255
+        LDI Y, 255
+        EV_PUSH 1
+        LDI X, 0
+        LDI Y, 0
+        EV_PUSH 2
+        LDI Y, 14
+        EV_PUSH 3
+        LDI X, 1
+        EV_MASK 15
+        EV_FAULT 4
+        EV_PLAY 0
+        CAP_EN 1
+        PIN_LIMIT 3
+        WAIT_PIN0 UIO, 4
+        EV_STAT
+        OUT UO, A
+        WAIT_EDGE UI, 2
+        WAIT 8
+        EV_STOP
+        EV_PLAY 0
+        HALT
+    """)
+    await load_image(dut, image, settle=0)
+    core = dut.user_project.u_core
+    iss = ProteusISS(image.program, image.data)
+    for _ in range(16):
+        await RisingEdge(dut.clk)
+        if int(core.pc.value) != 0:
+            break
+    else:
+        raise AssertionError("event program never started")
+    for tick in range(60):
+        iss.step(ui=0x80, uio=0x0C)
+        ok, why = core_matches_iss(core, iss)
+        assert ok, f"event cycle {tick}: {why}"
+        await RisingEdge(dut.clk)
+    assert iss.halt and iss.injected and iss.timed_out and not iss.playing
 
 
 @cocotb.test(skip=GATE_LEVEL)
@@ -1395,13 +1665,11 @@ async def test_opcode_sweep(dut):
     RTL-only: the comparison reads architectural registers inside the core.
     """
     nop = isa.encode(isa.OP_MISC, 0, 0)
-    for op in range(16):
+    for op in range(17):
         for sub in range(8):
             image = Image()
-            # Prime data[5] instead of reading whatever power-up left there. Data
-            # memory has no reset (it is a written-before-read resource), so a
-            # preceding test that touched address 5 would otherwise decide this
-            # encoding's expected value, and the ISS has no such history.
+            # Prime data[5] with a nonzero byte to exercise the direct LD
+            # data path independently of the reset value.
             image.program = {
                 0: nop,
                 1: isa.encode(isa.OP_LOAD, 0, 0xA5),
@@ -1414,7 +1682,9 @@ async def test_opcode_sweep(dut):
             image.max_program = 7
             image.max_data = 0
 
-            await reset_dut(dut)
+            # Cocotb keeps background tasks alive until the test ends.
+            # Reset for every case, but use one clock for the entire sweep.
+            await reset_dut(dut, start_clock=(op == 0 and sub == 0))
             await load_image(dut, image, verify=False, settle=0)
 
             core = dut.user_project.u_core

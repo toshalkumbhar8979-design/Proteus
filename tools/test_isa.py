@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -12,18 +14,59 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import proteus_isa as isa
-from proteus_asm import AsmError, assemble
+from proteus_asm import AsmError, assemble, to_intel_hex
 from proteus_iss import ProteusISS
+from proteus_replay import replay_source
 
 
 def test_encode_decode_roundtrip():
-    for op in range(16):
+    for op in range(17):
         for sub in range(8):
             word = isa.encode(op, sub, 0xA5)
             assert isa.decode(word) == (op, sub, 0xA5)
             d = isa.disassemble(word, 0x12)
             assert d.text
             assert d.text.startswith("12: ")
+
+
+def test_event_isa_and_wait_deadlines():
+    for sub, name in enumerate(isa.EVENT_NAMES):
+        line = name if sub in (2, 5) else f"{name} 0xA5"
+        word = assemble(line).program[0]
+        assert word >> 8 == 0x80 + sub
+        assert isa.disassemble(word).text == line
+    for bad in ("PIN_LIMIT 256", "EV_STOP 1", "EV_FAULT", "TRIG_MODE -1"):
+        with pytest.raises(AsmError):
+            assemble(bad)
+    for wait in ("WAIT_EDGE UI, 1", "WAIT_PIN1 UI, 1"):
+        for success in (False, True):
+            cpu = ProteusISS(assemble(f"PIN_LIMIT 2\n{wait}\nEV_STAT\nHALT").program)
+            cpu.run(3)
+            assert cpu.wait_active
+            cpu.step(ui=int(success))
+            assert not cpu.wait_active
+            cpu.step()
+            assert cpu.a == (0 if success else 4)
+
+
+def test_event_capacity_and_non_destructive_replay():
+    src = ["EV_PLAY 0", "EV_STAT", "EV_STOP"]
+    for i in range(32):
+        src.extend([f"LDI Y, {i}", f"EV_PUSH {i}"])
+    src.extend(["EV_PUSH 99", "EV_STAT", "EV_PLAY 0", "CAP_POP", "HALT"])
+    cpu = ProteusISS(assemble("\n".join(src)).program)
+    cpu.run(2)
+    assert cpu.a == 16
+    cpu.run(65)
+    assert cpu.cap_count == 32
+    cpu.run(2)
+    assert cpu.a == 16 and cpu.cap_count == 32
+    for i in range(32):
+        cpu.step()
+        assert cpu.visible_uo == i
+    assert cpu.halt and not cpu.playing and cpu.cap_count == 32
+    # EV_STAT left 0x10 in A, the high sample byte of every EV_PUSH.
+    assert cpu.cap_rd_ptr == 0 and cpu.head() == 0x1000
 
 
 def test_protocol_helper_mnemonics():
@@ -199,6 +242,8 @@ def test_assembler_directives_and_data():
 
 def test_assembler_errors():
     with pytest.raises(AsmError):
+        assemble(".align 0")
+    with pytest.raises(AsmError):
         assemble("JMP missing_label")
     with pytest.raises(AsmError):
         assemble("LDI A, 256")
@@ -210,6 +255,57 @@ def test_assembler_errors():
         assemble("ST (128), A")
     with pytest.raises(AsmError):
         assemble("bogus A, 1")
+
+
+def test_hex_sparse_addresses_and_checksums():
+    image = assemble("""
+        .fill 9, 0xBEEF
+        .org 255
+        .word 0x1234
+        .data
+        .byte 0x11
+        .org 127
+        .byte 0xAA
+    """)
+    lines = to_intel_hex(image).splitlines()
+    assert lines.pop() == ":00000001FF"
+    records = []
+    for line in lines:
+        assert line.startswith(":")
+        raw = bytes.fromhex(line[1:])
+        assert sum(raw) % 256 == 0
+        assert raw[0] == len(raw) - 5
+        assert raw[3] == 0
+        records.append((int.from_bytes(raw[1:3], "big"), raw[4:-1]))
+    assert records == [
+        (0, b"\xbe\xef" * 8), (16, b"\xbe\xef"), (510, b"\x12\x34"),
+        (0x8000, b"\x11"), (0x807F, b"\xaa"),
+    ]
+
+
+def test_padding_preserves_flags_and_matches_host(monkeypatch):
+    assert assemble("HALT\n.align 3\nHALT").program[2] == assemble("NOP").program[0]
+    # Use the MicroPython loader itself with a recording transport.
+    monkeypatch.setitem(sys.modules, "machine", SimpleNamespace(Pin=None))
+    path = Path(__file__).resolve().parents[1] / "host" / "proteus_host.py"
+    spec = importlib.util.spec_from_file_location("proteus_host", path)
+    host = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(host)
+    image = assemble("LDI A, 5\nCMP A, 5\n.align 4\n.org 6\nHALT")
+    program = {}
+    data = {}
+    transport = SimpleNamespace(control=lambda run: None,
+                                write_program=program.__setitem__,
+                                write_data=data.__setitem__,
+                                read_program=program.__getitem__)
+    host.ProteusHost.load_image(transport, {"program": list(image.program.items())})
+    iss = ProteusISS(image.program)
+    assert [program[i] for i in range(256)] == iss.prog
+    assert [data[i] for i in range(128)] == iss.data
+    assert iss.prog[2:6] == [assemble("NOP").program[0]] * 4
+    for _ in range(7):
+        iss.step()
+    assert iss.halt and iss.z
 
 
 def test_iss_arithmetic_and_memory():
@@ -232,6 +328,18 @@ def test_iss_arithmetic_and_memory():
     assert iss.uo == 7
     assert iss.data[0x10] == 7
     assert iss.halt
+
+
+def test_replay_wrap_and_limits():
+    trace = bytes([3, 0xFE, 0xFF, 0x91, 2, 0, 0x92, 9, 0, 0x80])
+    assert replay_source(trace).splitlines() == [
+        "OUT UO, 0x01", "WAIT 3", "OUT UO, 0x02", "HALT",
+    ]
+    for bad in (b"", trace[:-1], trace[:-1] + b"\x90",
+                bytes([3, 0, 0, 0x91, 0, 0, 0x92, 9, 0, 0x80]),
+                bytes([3, 0, 0, 0x91, 255, 255, 0x92, 9, 0, 0x80])):
+        with pytest.raises(ValueError):
+            replay_source(bad)
 
 
 def test_iss_wait_is_exact():

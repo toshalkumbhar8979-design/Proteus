@@ -38,7 +38,7 @@
 \renewcommand{\headrulewidth}{0.4pt}
 \renewcommand{\footrulewidth}{0.4pt}
 \fancyhead[L]{\color{proteus}\textbf{PROTEUS-1}\;\textcolor{rule}{|}\;Field-reprogrammable protocol engine}
-\fancyhead[R]{\textcolor{rule}{Datasheet}\;rev.\ 1.1\;\textcolor{rule}{|}\;2026-12-07}
+\fancyhead[R]{\textcolor{rule}{Datasheet}\;rev.\ 1.2\;\textcolor{rule}{|}\;2026-12-21}
 \fancyfoot[L]{\footnotesize\texttt{tt\_um\_proteus}\;\textcolor{rule}{|}\;IHP SG13CMOS5L\;\textcolor{rule}{|}\;32\,MHz}
 \fancyfoot[R]{\footnotesize page \thepage\ of \pageref{LastPage}}
 
@@ -71,7 +71,7 @@
 \begin{tabularx}{\linewidth}{@{}L{0.235\linewidth}L{0.235\linewidth}L{0.235\linewidth}X@{}}
 \toprule
 \textbf{Part number} & \textbf{Process} & \textbf{Allocation} & \textbf{Revision}\\
-\texttt{tt\_um\_proteus} & IHP SG13CMOS5L, 130\,nm & 8 \(\times\) 4 tiles & rev.\ 1.1, 2026-12-07\\
+\texttt{tt\_um\_proteus} & IHP SG13CMOS5L, 130\,nm & 8 \(\times\) 4 tiles & rev.\ 1.2, 2026-12-21\\
 \midrule
 \textbf{Clock} & \textbf{Power, typical} & \textbf{Die} & \textbf{Status}\\
 32\,MHz, single domain & 8.71\,mW at 32\,MHz & 1,724.16 \(\times\) 710.64\,\um & \textbf{Silicon not fabricated}\\
@@ -84,8 +84,7 @@
 of run \texttt{43957356626}, commit \texttt{18f08e0}; that netlist predates the
 256-word memory, 128-byte data memory, 16-entry stack and capture trigger. The
 first 8 \(\times\) 4 attempt placed 880,759\,\umsq{} (72.9\,\%) and failed detailed
-routing; a derated retry is in progress
-run. Nothing here has been measured on a die.}
+routing. The latest hosted retry timed out. Nothing here has been measured on a die.}
 
 % ------------------------------------------------------------------ section 1
 \section{Description}
@@ -98,16 +97,14 @@ controller, an I2C target, PS/2 device and host, a JTAG master or a 32-entry log
 analyser, and can be reprogrammed again for the next role.
 
 There is no pipeline, no branch penalty and no hidden wait state: every ordinary
-instruction retires in one clock, and \texttt{WAIT 417} is 417 clocks every time.
+instruction retires in one clock. Two waits and four instructions give a 417-clock UART data bit.
 That determinism is the product. It is what lets bit-banged firmware reach
 76.8\,kbaud with 0.08\,\% error, and what makes a captured waveform reproducible
 in simulation.
 
-The design occupies 54.1\,\% of its granted 8 \(\times\) 4 allocation before
-placement; at the 1.42x placed-to-mapped ratio the last hardened build showed,
-that is about 64\,\% of the core, with the rest left for clock tree, routing and
-timing repair. The extra area carries memory, the deeper stack and the capture
-trigger rather than fill.
+LibreLane maps to 430,392\,\umsq{} with integrated clock gates. The current
+design retains 256 words of program memory, 128 bytes of data, the deeper
+stack and the capture trigger. Post-route signoff is pending.
 
 \textbf{One image runs at a time.} There is one program counter and program
 memory holds one image, so the part is a UART or an SPI controller or an I2C
@@ -120,9 +117,8 @@ image are interleaved cooperatively in firmware rather than preempting each othe
 
 \begin{figure}[h]
 \centering
-\includegraphics[width=0.94\linewidth]{images/block_diagram.png}
-\caption{Block diagram: core, pin registers, capture engine, program memory and
-host loader inside the 8 \(\times\) 4 pad ring.}
+\includegraphics[width=0.94\linewidth]{images/block_diagram.pdf}
+\caption{Proteus-1 core, memories, pin interface and shared capture and replay table.}
 \end{figure}
 
 % ------------------------------------------------------------------ section 2
@@ -131,7 +127,7 @@ host loader inside the 8 \(\times\) 4 pad ring.}
 \begin{itemize}
   \item \textbf{8-bit accumulator CPU} --- \texttt{A}, \texttt{X}, \texttt{Y};
         8-bit \texttt{PC}; 16-deep circular return stack; \texttt{Z}/\texttt{C}/\texttt{N}
-        flags. Sixteen opcode classes, one clock each.
+        flags. Seventeen opcode classes.
   \item \textbf{256 \(\times\) 16 program memory} and \textbf{128 \(\times\) 8 data
         memory}, written by the host over the loader port.
   \item \textbf{24 digital pins} --- 8 dedicated inputs, 8 dedicated outputs, and
@@ -230,11 +226,11 @@ Power scales with clock frequency and with how hard firmware drives the pins.
 Die & 1,724.16 \(\times\) 710.64\,\um\\
 Die area & 1,225,260\,\umsq\\
 Core area & 1,208,170\,\umsq\\
-Mapped (current) & 542,450\,\umsq\\
-\quad of 8 \(\times\) 4 & 54.1\,\%\\
+Mapped (LibreLane) & 430,392\,\umsq\\
+Ungated estimate & 526,653\,\umsq\\
 Placed (last run) & 469,393\,\umsq\\
 \quad utilisation & 38.9\,\%\\
-Placed, first attempt & 880,759\,\umsq{} (72.9\,\%); DRT failed\\
+First placement & 880,759\,\umsq{} (72.9\,\%)\\
 Std cells (last run) & 28,191\\
 Seq cells (last run) & 3,734\\
 DRC / LVS / antenna & 0 / 0 / 0\\
@@ -249,7 +245,7 @@ DRC / LVS / antenna & 0 / 0 / 0\\
 
 {\footnotesize\itshape ``Current'' is the 256 \(\times\) 16 program, 128 \(\times\) 8
 data, 16-entry stack and capture trigger; the last hardened run predates those
-blocks. Placed estimate uses the 1.42x mapped-to-placed ratio that run measured.}
+blocks. All timing slack below refers to the earlier hardened revision.}
 
 % ------------------------------------------------------------------ section 5
 \section{AC characteristics}
@@ -271,9 +267,8 @@ Reset pulse & $t_{\mathrm{rst}}$ & $\ge$ 1 clock, active low\\
 \end{tabularx}
 \end{center}
 
-There is no minimum clock frequency: a single clock domain with fully static
-timing means the part runs down to DC. On an ECP5-25F FPGA the same RTL closes at
-65.9\,MHz --- a portability check, not a silicon claim.
+The design is static. The 32\,MHz target applies to the ASIC.
+See the verification report for separate FPGA results.
 
 % ------------------------------------------------------------------ section 6
 \needspace{10\baselineskip}
@@ -298,8 +293,8 @@ Identity & 8 & \texttt{ID} returns \texttt{0xA1}\\
 \end{tabularx}
 \end{center}
 
-Program memory is flip-flop based and undefined at power-up, so the part does
-nothing useful until the host has loaded an image and set \texttt{run} = 1.
+Chip reset clears both RAMs. Hold CS high for two clocks after release,
+load an image, then set \texttt{run} = 1. Software stop preserves memory.
 
 \needspace{12\baselineskip}
 \subsection{Instruction set summary}
@@ -329,7 +324,8 @@ Sixteen bits per instruction: \texttt{opcode[15:11]}, \texttt{subop[10:8]},
 13 & \texttt{SER} & \texttt{SER\_LD}, \texttt{SER\_NEXT}, \texttt{SER\_LEVEL}, \texttt{SER\_BUSY}, \texttt{SER\_ONES}, \texttt{SER\_SET}, \texttt{SER\_JK}\\
 14 & \texttt{RX} & \texttt{RX\_RST}, \texttt{RX\_BIT}, \texttt{RX\_ONES}, \texttt{RX\_ERR}\\
 15 & \texttt{QUAL} & \texttt{QUAL\_MASK}, \texttt{QUAL\_VAL}, \texttt{QUAL\_STAT} --- capture trigger pattern\\
-16--31 & reserved & execute as \texttt{NOP}; the assembler rejects them\\
+16 & EVENT & scheduled replay, XOR, trigger modes, pin deadlines\\
+17--31 & reserved & execute as \texttt{NOP}; the assembler rejects them\\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -402,8 +398,8 @@ Logic analyser & \texttt{capture\_demo.s} & every clock & 32 entries, FIFO or ro
         commit \texttt{18f08e0}, run 43957356626. The 256-word/128-byte/16-stack
         build placed 880,759\,\umsq{} (72.9\,\%), Metal3 reached 113.6\,\% in
         global routing, and detailed routing failed on
-        \texttt{clknet\_leaf\_515\_clk}. A derated retry is running; until it
-        passes, no current timing, power or DRC result exists.
+        \texttt{clknet\_leaf\_515\_clk}. Run 48383241369 timed out. Current
+        timing, power and DRC reports are pending.
   \item \textbf{No silicon.} Every number is from static timing, power and
         DRC/LVS on the hardened netlist. Nothing has been measured on a die.
   \item \textbf{Three classes of flow warning} at the slow corner: 41 max-slew
@@ -421,17 +417,17 @@ Logic analyser & \texttt{capture\_demo.s} & every clock & 32 entries, FIFO or ro
         rate is dithered inside 1.5\,\% and SE0 is driven, but there is no
         transceiver, no board pull-up, and the eight bit slots assume a packet
         that needs no stuffed bit.
-  \item \textbf{Program memory is volatile} and undefined at power-up; the host
+  \item \textbf{Chip reset clears volatile memory.} The host
         must load an image before \texttt{run} = 1. One image runs at a time, and
         changing protocol means stopping and reloading.
   \item \textbf{No interrupts and no second context.} A blocking \texttt{WAIT}
         stalls the CPU, so two protocols in one image must be interleaved by
         firmware and cannot preempt each other. The capture engine is the
         exception: it keeps sampling independently while the CPU runs.
-  \item \textbf{Opcodes 16--31 are reserved} and execute as \texttt{NOP}. Firmware
+  \item \textbf{Opcodes 17--31 are reserved} and execute as \texttt{NOP}. Firmware
         must not use them; the assembler refuses to emit them.
-  \item \textbf{Formal verification is bounded} --- 40-cycle BMC plus temporal
-        induction over six properties, not full ISA equivalence.
+  \item \textbf{Formal verification covers six properties.} Each passed a
+        40-cycle check and temporal induction. Full ISA equivalence remains open.
 \end{enumerate}
 
 % ----------------------------------------------------------------- section 10
@@ -465,6 +461,8 @@ MIT-licensed.
 \textbf{Revision} & \textbf{Date} & \textbf{Basis}\\
 \midrule
 1.0 & 2026-11-17 & First datasheet; 8 \(\times\) 4 signoff from run \texttt{43957356626}, commit \texttt{18f08e0}\\
+1.2 & 2026-12-21 & Autonomous replay, faults, trigger modes and timeouts.\\
+1.1a & 2026-12-20 & Reset, full-rate loader readback and synthesis update. ISA remains v1.1.\\
 1.1 & 2026-12-07 & 256 \(\times\) 16 program, 128 \(\times\) 8 data, 16-entry stack, capture trigger, SPI target modes 1--3, PS/2 receive; area 542,450\,\umsq\\
 \bottomrule
 \end{tabularx}

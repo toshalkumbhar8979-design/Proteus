@@ -6,11 +6,11 @@
 | Process | IHP SG13CMOS5L, 130 nm BiCMOS, 5 metal layers, via Tiny Tapeout |
 | Allocation | 8 × 4 tiles; die 1,724.16 × 710.64 µm (1,225,260 µm²) |
 | Clock | **32 MHz** (31.25 ns), single clock domain, fully static |
-| Core logic | **542,450 µm² mapped** (54.1% of the 8 × 4 allocation). The last hardened netlist placed 469,393 µm² (38.9% of a 1,208,170 µm² core) and predates this RTL. The first 8 × 4 attempt placed 880,759 µm² (72.9%) and failed detailed routing |
+| Core logic | **430,392 µm²** in LibreLane with shared clock gates. The last hardened netlist placed 469,393 µm² (38.9% of a 1,208,170 µm² core) and predates this RTL. The first 8 × 4 attempt placed 880,759 µm² (72.9%) and failed detailed routing |
 | Power | **8.71 mW** typical at 32 MHz, 25 °C (last hardened netlist) |
 | Pins | 24 digital I/O: 8 in, 8 out, 8 bidirectional with per-bit enable and open-drain |
 | Program store | 256 × 16 bit, host-loaded, volatile |
-| Status | **Silicon not fabricated.** Timing/power are from run 43957356626. The current RTL has no passing GDS run: its first 8 × 4 attempt failed detailed routing on Metal3 congestion, and a retry with fewer hold buffers and capped DRT iterations is in progress |
+| Status | **Silicon not fabricated.** Timing/power are from run 43957356626. Current signoff is pending after run 48383241369 reached the six-hour routing limit. |
 | License | MIT |
 
 ---
@@ -24,17 +24,16 @@ rather than a fixed block. After fabrication the chip can become a UART, an SPI
 controller, an I2C target, PS/2 device and host, a JTAG master or a 32-entry logic
 analyser, and can be reprogrammed again for the next role.
 
-Every ordinary instruction retires in one clock. There is no pipeline, no branch
-penalty and no hidden wait state, so firmware timing is arithmetic rather than
-measurement: `WAIT 417` is 417 clocks, every time. That determinism is the whole
-product — it is what lets bit-banging reach 76.8 kbaud with 0.08% error and what
-makes a captured waveform reproducible in simulation.
+Every ordinary instruction retires in one clock. In the UART transmit loop,
+`WAIT 255` and `WAIT 158` plus four single-cycle instructions give a 417-clock
+data bit. At 32 MHz this is within 0.08% of 76.8 kbaud. The same cycle counts
+let firmware reproduce a captured waveform in simulation.
 
-The design occupies 54.1% of its granted 8 × 4 allocation before placement. The
+The standalone ungated estimate is 52.6% of nominal 8 × 4 area. The
 first attempt placed 880,759 µm², 72.9% of the core, after timing repair added
 buffers; that left too little Metal3 capacity, global routing finished at 113.6%
 usage on that layer, and detailed routing stopped on an unconnected clock-leaf
-guide. A retry with Metal3 derated and congestion disallowed is in progress. The
+guide. The previous hosted retry timed out during detailed routing. The
 previous 128-word build placed 38.9%; the extra area carries memory, the deeper
 stack and the capture trigger rather than fill.
 
@@ -50,7 +49,7 @@ interleaved cooperatively in firmware rather than preempting each other.
 ## 2. Features
 
 - **8-bit accumulator CPU** — `A`, `X`, `Y`; 8-bit `PC`; 16-deep circular return
-  stack; `Z`/`C`/`N` flags. 16 opcode classes, one clock each.
+  stack; `Z`/`C`/`N` flags. 17 opcode classes, one clock each.
 - **256 × 16 program memory** and **128 × 8 data memory**, written by the host.
 - **24 digital pins** — 8 dedicated inputs, 8 dedicated outputs, 8 bidirectional
   pins with per-bit output enable and per-bit open-drain mode, so I2C, wired-OR
@@ -125,7 +124,8 @@ Power scales with clock frequency and with how hard the firmware drives pins;
 |---|---|
 | Die | 1,724.16 × 710.64 µm (1,225,260 µm²) |
 | Core | 1,208,170 µm² |
-| Mapped cells, current RTL | 542,450 µm² (54.1% of nominal 8 × 4) |
+| Mapped cells, LibreLane | 430,392 µm² with integrated clock gates |
+| Standalone ungated comparison | 526,653 µm² (52.6% of nominal 8 × 4) |
 | Placed standard cells, last hardened run | 469,393 µm² (38.9% core) |
 | Standard-cell instances, last hardened run | 28,191 (3,734 sequential) |
 | Placed, first 8 × 4 attempt | 880,759 µm² (72.9% core); failed detailed routing |
@@ -143,9 +143,9 @@ Power scales with clock frequency and with how hard the firmware drives pins;
 | Loader SCK | `f_SCK` | ≤ `f_clk` / 4 = 8 MHz |
 | Reset | `t_rst` | ≥ 1 clock, active low |
 
-There is no minimum clock frequency: a single clock domain with fully static
-timing means the part runs down to DC. On an ECP5-25F FPGA the same RTL closes at
-65.9 MHz, which is a portability check rather than a silicon claim.
+The design is static. The 32 MHz target applies to the ASIC. All timing
+slack above refers to the earlier hardened revision. See the
+[verification report](verification.md) for separate FPGA results.
 
 ## 6. Memory and register map
 
@@ -159,10 +159,9 @@ timing means the part runs down to DC. On an ECP5-25F FPGA the same RTL closes a
 | CRC-16 / CRC-5 | 16 / 5 bit | `CRC16_*`, `CRC5_*`; reset to `0xFFFF` / `0x1F` |
 | Identity | 8 bit | `ID` returns `0xA1` |
 
-Program memory is flip-flop based and undefined at power-up, so the chip does
-nothing useful until the host has loaded an image and set `run = 1`. That is the
-one boot requirement, and it is what makes the part reprogrammable without a
-mask change.
+Chip reset clears both RAMs. Hold CS high for two clocks after reset release,
+load the program, then set `run = 1`. Software stop preserves the loaded image.
+The reference host fills program gaps with `NOP` (`0x3800`).
 
 ## 7. Instruction set summary
 
@@ -187,7 +186,8 @@ Sixteen bits per instruction: `opcode[15:11]`, `subop[10:8]`, `imm[7:0]`.
 | 13 | `SER` | `SER_LD`, `SER_NEXT`, `SER_LEVEL`, `SER_BUSY`, `SER_ONES`, `SER_SET`, `SER_JK` |
 | 14 | `RX` | `RX_RST`, `RX_BIT`, `RX_ONES`, `RX_ERR` |
 | 15 | `QUAL` | `QUAL_MASK`, `QUAL_VAL`, `QUAL_STAT` — the capture trigger pattern |
-| 16–31 | reserved | execute as `NOP`; the assembler rejects them |
+| 16 | EVENT | timed playback, indexed XOR, trigger modes and pin deadlines |
+| 17–31 | reserved | execute as `NOP`; the assembler rejects them |
 
 Cycle cost: 1 clock for everything except `WAIT n` (exactly `n`, `0` = 256),
 `WAIT_PIN*`/`WAIT_EDGE` (≥ 1, until the condition holds) and `HALT` (1, then
@@ -236,8 +236,8 @@ Rates are for the 32 MHz clock and are set by firmware, not by fixed dividers.
 1. **No current GDS for this RTL.** The hardened numbers in this datasheet are
    from commit `18f08e0`, run 43957356626. The 256-word/128-byte/16-stack build
    placed 880,759 µm² (72.9%), Metal3 reached 113.6% in global routing, and
-   detailed routing failed on `clknet_leaf_515_clk`. A derated retry is running;
-   until it passes, no current timing, power or DRC result exists.
+   detailed routing failed on `clknet_leaf_515_clk`. Run 48383241369 timed out.
+   The current revision needs its own timing, power and DRC reports.
 1. **No silicon.** Every number here is from static timing, power and DRC/LVS on
    the hardened netlist. Nothing on this part has been measured on a die.
 2. **The submitter's cached GDS has three flow warnings** at the slow corner —
@@ -256,17 +256,17 @@ Rates are for the 32 MHz clock and are set by firmware, not by fixed dividers.
    board, and the eight bit slots in `usb_data_tx.s` assume this packet needs no
    stuffed bit. A packet that does need one still transmits correctly through the
    `SER` helper; it just shifts the slots, so that case wants a timer-paced loop.
-7. **Program memory is volatile and undefined at power-up**; the host must load
+7. **Chip reset clears volatile memory.** The host must load
    an image before `run = 1`. One image runs at a time, and changing protocol
    means stopping and reloading.
 8. **No interrupts and no second context.** A blocking `WAIT`/`WAIT_PIN` stalls
    the CPU, so two protocols in one image must be interleaved by firmware and
    cannot preempt each other. The capture engine is the exception: it keeps
    sampling independently while the CPU runs.
-9. **Opcodes 16–31 are reserved** and execute as `NOP`. Firmware must not use
+9. **Opcodes 17–31 are reserved** and execute as `NOP`. Firmware must not use
    them; the assembler refuses to emit them.
-10. **Formal verification is bounded** (40-cycle BMC plus temporal induction over
-   six properties), not full ISA equivalence.
+10. **Formal verification covers six properties.** Each passed a 40-cycle
+    check and temporal induction. Full ISA equivalence remains open.
 
 ## 11. Documents and support
 
@@ -288,4 +288,6 @@ MIT-licensed.
 | Revision | Date | Basis |
 |---|---|---|
 | 1.0 | 2026-11-17 | First datasheet; numbers from run 43957356626, commit `18f08e0`, 8 × 4 hardening |
+| 1.2 | 2026-12-21 | Autonomous scheduling, trigger modes, fault injection and pin deadlines |
+| 1.1a | 2026-12-20 | Document reset, full-rate loader readback and current synthesis area. ISA remains v1.1. |
 | 1.1 | 2026-12-07 | 256 × 16 program, 128 × 8 data, 16-entry stack, capture trigger, SPI target modes 1–3, PS/2 receive; area re-measured at 542,450 µm² |

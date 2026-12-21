@@ -7,12 +7,12 @@ the status column only with evidence; do not tick an item because it is planned.
 |---|---|---|
 | Public open-source repository | this repository, MIT | **done (public GitHub repository)** |
 | RTL for a reprogrammable protocol emulator | `src/` | **done** |
-| 8×4 tile allocation (the rules' maximum) | `info.yaml` (`tiles: "8x4"`) | **done** (8×4 re-hardening: run 47904837019 failed DRT on Metal3 congestion; derated retry running) |
+| 8×4 tile allocation (the rules' maximum) | `info.yaml` (`tiles: "8x4"`) | **done** (declared, new signoff pending) |
 | IHP CMOS5L target | `info.yaml`, `src/config.json`, `.github/workflows/gds.yaml` | **done** |
 | Architecture documentation | `docs/architecture.md` | **done** |
 | Instruction-set documentation | `docs/isa.md` | **done** |
 | Assembler or toolchain | `tools/proteus_asm.py`, `tools/proteus_isa.py` | **done** |
-| Example programs | `programs/*.s` (18 images) | **done** |
+| Example programs | `programs/*.s` (22 images) | **done** |
 | Verification write-up | `docs/verification.md` | **done** |
 | UART demonstrated | `programs/uart_tx.s`, `uart_rx.s`; tests | **done (RTL)** |
 | SPI demonstrated | `programs/spi_master*.s`, `spi_target*.s`; tests | **done (master and target modes 0–3)** |
@@ -20,16 +20,16 @@ the status column only with evidence; do not tick an item because it is planned.
 | Both controller and target roles | UART, SPI, I2C firmware and tests | **done** |
 | Other protocol beyond the headline three | PS/2 device transmitter and receiver, and a JTAG master, each with a test | **done** |
 | Host loader documented | `docs/info.md`, `host/proteus_host.py` | **done** |
-| GDS build | `.github/workflows/gds.yaml` | **last completed run passes** (run 43957356626, commit `18f08e0`, 8×4); 0 DRC, 0 LVS, antenna clean, `gds`/`precheck`/`gl_test`/`viewer` all green. The 256-word attempt failed detailed routing (Metal3 113.6%); a capacity retry hit the 6-hour limit. A retry with fewer hold buffers and capped DRT iterations is running |
-| Tiny Tapeout precheck | `precheck` job in `gds.yaml` | **passes** |
-| Post-route timing | GDS action report | **32 MHz passes**: slow-corner setup +8.90 ns, 0 violating paths, hold positive |
-| Gate-level smoke test | `test/Makefile GATES=yes`, `gl_test` job | **23/23 pin-level pass** on the last hardened 8×4 netlist; the 3 white-box co-simulation tests are skipped by design. That netlist predates the 16-bit capture timestamp, the differential USB image, the 256-word memory and the capture trigger, so a new run is the authority for those; the current suite has 30 pin-level tests |
+| GDS build | [Previous hosted attempt](https://github.com/toshalkumbhar8979-design/Proteus/actions/runs/48383241369) | **Blocked on current signoff.** The job timed out in detailed routing. The last passing build was `18f08e0`. |
+| Tiny Tapeout precheck | `precheck` job in `gds.yaml` | **Pending** for the expanded design |
+| Post-route timing | GDS action report | **Pending** for the expanded design at 32 MHz |
+| Gate-level smoke test | `test/Makefile GATES=yes`, `gl_test` job | **36/36 pin-level tests pass** on the current synthesis netlist. The post-route 23/23 result belongs to `18f08e0`. Four white-box tests run at RTL only. |
 | Formal verification | `scripts/formal.sh`, `formal` CI job | **6 invariants proved** (BMC + induction), including the return stack |
-| FPGA check without hardware | `scripts/synth_fpga.sh` | **ECP5 map + PnR**: 1,611 LUT4, 544 FF, 65.9 MHz vs 32 MHz target |
+| FPGA check without hardware | `scripts/synth_fpga.sh` | **ECP5 map and route passed** at 49.83 MHz estimated, 32 MHz target |
 | AI-use disclosure | `docs/competition.md` | **done** |
 | Stretch protocols (USB, 10BASE-T) | `usb_data_tx.s`, `docs/isa.md` §3.14 | **USB low-speed framing done**: NRZI + stuffing, differential J/K, SE0, CRC-16, dithered to 1.506 Mbit/s; 10BASE-T not attempted |
 | FPGA board run | no hardware available | **honest gap** (mapping, PnR, and timing verified instead) |
-| Optional demo video | not recorded | **optional** |
+| Optional demo video | [Five simulated protocol and capture traces](demo.mp4) | **available** |
 | Competition submission form | Jane Street, closer to 2027-01-18 | **external** |
 
 ## Remaining before submission
@@ -48,9 +48,11 @@ the status column only with evidence; do not tick an item because it is planned.
 
 ## Bottom line
 
-Ready to hand over, not yet handed in. The chip, toolchain, tests, timing
-signoff, and documentation are complete and green; what is missing is the
-submission form itself, which Jane Street has not opened yet.
+**Submission is pending.** The expanded design needs a passing Tiny Tapeout
+GDS and precheck on the submitted revision. Retain the full gate-level suite.
+The [official FAQ](https://blog.janestreet.com/protocol-emulator-asic-competition/)
+allows local Tiny Tapeout hardening and the custom GDS action if the hosted
+job times out. Submit the public repository by January 18, 2027 at 11:59 pm AoE.
 
 The two engineering items that were on this list are done:
 
@@ -69,13 +71,14 @@ to a human judge.
 
 ## Claims to keep honest
 
-- The local 542,450 µm² number is a synthesis estimate for the current design
+- LibreLane maps 430,392 µm² with integrated gates. The 526,653 µm² figure
+  is the standalone ungated synthesis estimate for the same design
   (256-word program, 128-byte data, 16-entry stack, capture trigger); the
   hardened numbers are 469,393 µm² of placed cells in a 1,208,170 µm² core,
   from the signed-off 8×4 run, which predates those blocks.
 - The SPI target covers modes 0–3 as four firmware images; the controller uses two.
 - The 48 MHz build failed slow-corner setup. The declared clock is 32 MHz, and
-  that build passed post-route timing with +8.90 ns of slow-corner slack.
+  the earlier 128-word build passed post-route timing with +8.90 ns of slow-corner slack.
 - No silicon exists. Timing, power, DRC, and LVS are signoff-tool results on the
   hardened netlist, and every protocol result is simulation.
 - Formal coverage is six invariants, not ISA equivalence or liveness.

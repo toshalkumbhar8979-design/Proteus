@@ -18,28 +18,30 @@ Proteus-1 is verified at three levels:
 3. **Toolchain unit tests** check the assembler, disassembler, encoder, and ISS
    without a simulator, so a broken tool cannot hide behind a passing RTL test.
 
-The randomized program is generated from the ISA encoder, not from hand-written
-hex, and contains all sixteen opcode classes. The opcode sweep is exhaustive over
-the 16 x 8 encoding space, including subops that ISA v1.1 leaves unused.
+The randomized program exercises a subset of instructions generated with the
+ISA encoder. A separate sweep exercises all 17 × 8 opcode/subop combinations,
+including unused subops, with a fixed preamble and immediate.
 
 ## 2. Results
 
-Environment: Icarus Verilog 12.0, cocotb 2.0.1, Python 3.13, Yosys 0.65,
-Verilator 5.046, IHP-Open-PDK `2bbec75`.
+Docker environment with Icarus Verilog 13.0, cocotb 2.0.1, Python 3.13,
+Yosys 0.71, Verilator 5.054 and IHP-Open-PDK `2bbec75`.
 
 ```
-TESTS=33 PASS=33 FAIL=0 SKIP=0
-TOTAL SIM TIME=5,933,840 ns
+TESTS=40 PASS=40 FAIL=0 SKIP=0
+TOTAL SIM TIME=6,916,090 ns
 ```
 
 | Test | Stimulus | What it proves |
 |---|---|---|
 | `test_reset` | `rst_n` low, then release | `uo_out`, `uio_out`, `uio_oe` are driven to 0; no floating outputs |
 | `test_loader_readback` | Load `selftest_basic`, read first and last words with command `0x04` | 32-bit frame framing, write port, pipelined MISO readback |
+| `test_loader_max_rate_and_reset` | Alternating bits, four clocks per SCK period, consecutive reads under one CS | Correct MSB at the frame boundary, independent high addresses, RAM retention on software stop, zero after chip reset |
+| `test_capture_replay` | Export a trace on pins, compile it and reload via the real loader | Four-bit values and every relative output edge agree for gaps of 1, 257, 417 and 9 clocks |
 | `test_selftest_basic` | Run the self-test image | Exact output sequence `55 AA 07 C3 03 04 11 91 90 10 A1`: ALU, direct/indexed memory, bit ops, loop, timer signature |
 | `test_program_high_half` | `JMP`/`CALL`/`RET` at `0xF0`–`0xFD`, loaded through the real frame interface | Fetch, call and return above the old 128-word boundary; readback at `0xFD` also proves loader address bit 7 reaches the memory |
 | `test_data_high_byte` | `.data .org 127` loaded by the host, then `LD A, (127)` | Data address bit 6 crosses both the loader and the core's direct-address path |
-| `test_stack_depth_16` | Nine nested `CALL`s, unwound by nine `RET`s | All nine return addresses survive; the old 8-entry stack wrapped at depth 9 and returned to the wrong place |
+| `test_stack_depth_16` | Nine nested calls, then a full 16-level call chain | The nine-level sum is 45. Each of the 16 returns produces its own marker in descending order, including the pointer wrap at full depth. |
 | `test_capture_trigger` | Mask/value select `ui[2]`; edges before the match, one edge after, then the release pin | Pre-trigger edges are not recorded, the match itself is not recorded, the post-match edge is, and `QUAL_STAT` reports fired with armed clear |
 | `test_wait_timing` | `WAIT 10`, `WAIT 20` | Edge-to-edge deltas are exactly 11 and 21 clocks, including the instruction after the wait |
 | `test_timer_cosim` | Directed `TMR_CLR`, `TMR_LO`/`TMR_HI`, and two waits past 255 cycles | Timer clear, atomic high-byte latch, increment while running/halted; every clock compared to the ISS |
@@ -53,7 +55,7 @@ TOTAL SIM TIME=5,933,840 ns
 | `test_i2c_master_400k` | Run `i2c_master_400k.s`, measure SCL rising-to-rising periods | Same exchange at ~400 kHz; every measured bit period is 80–84 clocks (381–400 kHz at 32 MHz) |
 | `test_ps2_device` | Run `ps2_device.s`, decode DATA on CLK falling edges | Start, eight LSB-first data bits, odd parity, stop; data `0x5A` |
 | `test_ps2_receive` | Drive a host frame on `ui_in[0]`/`ui_in[1]` with loader CS held high | `ps2_receive.s` shifts eight LSB-first bits and publishes `0x5A` |
-| `test_jtag_idcode` | Run `jtag_idcode.s` against a modelled 1149.1 TAP | Test-Logic-Reset, 32 TCK, path to Shift-DR, TDO sampled MSB-first, `0x1A5A5A5D` compared in firmware; a match writes `0xC3` |
+| `test_jtag_idcode` | Run `jtag_idcode.s` against a modelled 1149.1 TAP | Test-Logic-Reset, 32 TCK, path to Shift-DR, TDO sampled LSB-first, `0x1A5A5A5D` compared in firmware; a match writes `0xC3` |
 | `test_i2c_target` | Run `i2c_target.s` against a cocotb controller model | Address match, ACK, received byte `0x42`, open-drain bus behaviour |
 | `test_i2c_target_400k` | Same target, 80-clock SCL periods | Address/data ACKs and `0x42` at 400 kHz timing |
 | `test_capture` | Toggle pins with `CAP_EN=1`, drain with `CAP_POP` | Edge detection, timestamped entries, FIFO count/empty status, data ordering |
@@ -65,7 +67,12 @@ TOTAL SIM TIME=5,933,840 ns
 | `test_usb_line_code` | `SER_LD 0xFF`, then `SER_NEXT` with a bit strobe on `uo[7]` | The emitted level sequence is bit-for-bit the NRZI + stuffing sequence an independent reference produces, including the stuffed 0 after six ones |
 | `test_nrzi_receive` | A reference encoder drives the line; `RX_BIT` samples it over a handshake pin | Three bytes decode back exactly, the stuffed zero produces no data bit, and seven ones with no stuffed zero raise the sticky violation latch |
 | `test_usb_data_packet` | `usb_data_tx.s` sends SYNC, PID DATA0, two payload bytes and CRC-16/USB differentially on D-/D+; the pair and the bit strobe are sampled every clock | The decoded bytes equal `{0x80, 0xC3, 0x11, 0x22}` plus the CRC the reference computes; every bit time is 21 or 22 clocks with both lengths present (the dither), the packet average is inside ±1.5% of 1.5 Mbit/s, both lines are driven for every bit, SE0 appears after the CRC, and the bus returns to J |
-| `test_opcode_sweep` | Every opcode/subop pair, fixed preamble, 30-cycle window | All 128 encodings execute identically on RTL and ISS |
+| `test_scheduled_fault` | Three timestamps across wrap, concurrent CPU writes and HALT | Exact masked edges at 0, 1 and 12 clocks, with one corrupted symbol |
+| `test_autonomous_replay` | Capture, stop, replay without host reload | Adjacent and long gaps match on every output clock, including playback of all 32 slots |
+| `test_trigger_timeout` | Two-clock glitch, three-clock qualification, silent and responding peers | Glitch rejected, exit trigger fires, silent peer times out on schedule and a reply on the final sample wins |
+| `test_replay_conflict_and_release` | UIO replay, rejected pop and append, release and UI replay | Contents, ownership, busy and rejection status |
+| `test_event_cosim` | Wrapped schedule and pin waits | RTL and ISS agree on engine state and output each clock |
+| `test_opcode_sweep` | Every opcode/subop pair, fixed preamble, 30-cycle window | All 136 encodings execute identically on RTL and ISS |
 | `test_random_cosim` | 48-instruction random program, 1,000 enabled clocks | Full architectural lock-step against the ISS after every clock |
 
 The protocol tests use real timing relationships: UART at 417 cycles/bit, SPI
@@ -75,44 +82,112 @@ for ACKs. They are not unit tests of isolated combinational blocks.
 ### Toolchain tests
 
 ```
-9 passed
+14 passed
 ```
 
-These cover encode/decode round-trip for all 128 defined encodings, every
+These cover encode/decode round-trip for all 136 opcode/subop combinations, every
 assembler mnemonic, directives and data layout, assembler error handling, ISS
-arithmetic/memory, exact `WAIT` semantics, and `DJNZ`/stack behaviour.
+arithmetic/memory, exact `WAIT` semantics, `DJNZ`/stack behaviour, sparse HEX
+addresses and checksums, host padding, timestamp wrap and replay limits.
 
 ## 3. Synthesis and lint
 
-Yosys with the IHP SG13CMOS5L `typ_1p20V_25C` liberty, `abc` mapping, and
-`check -assert`:
+The standalone `scripts/synth_area.sh` comparison uses Yosys with the IHP
+SG13CMOS5L `typ_1p20V_25C` liberty, `abc` mapping and `check -assert`.
+It measures the ungated RTL. LibreLane results follow separately.
 
 | Metric | Value |
 |---|---:|
-| Mapped cell area | 542,450 µm² |
+| Mapped cell area | 526,653 µm² |
 | Nominal 8×4 tile area | 1,001,920 µm² (32 × 202 × 155 µm) |
-| Fraction of nominal 8×4 area | 54.1% |
-| Sequential cells | 326,510 µm² (60.2%) |
-| Program RAM | 324k µm² (60% of the design) |
+| Fraction of nominal 8×4 area | 52.6% |
+| Sequential cells | 330,576 µm² (62.8%) |
+| Program RAM | 310k µm² (59% of the design) |
 | Latches inferred | 0 |
 | Multiply/divide cells | 0 |
 
-D-009 measured a 256-word variant at 420,028 µm² when the budget was 6×4 and
-rejected it as too large a tapeout risk. At 8×4 the same trade-off is different:
-the design is now 256 x 16 program, 128 x 8 data, a 16-entry stack and a
-triggered 32-entry capture engine, and it maps to 542,450 µm², 54.1% of the
-allocation. At the 1.42x placed-to-mapped ratio the last hardened build showed,
-that estimate was 770k µm² (64%), but the first attempt actually placed
-880,759 µm² (72.9%) after timing repair. Metal3 finished at 113.6% usage and
-detailed routing stopped on `clknet_leaf_515_clk` (DRT-0218), so there is no
-current GDS. A retry with Metal3 derated and congestion disallowed is running;
-the 469,393 µm² in §4 remains the measured pre-change result.
+### ISA 1.2 implementation
 
-Verilator `-Wall` reports three warnings: the `N` flag is not consumed by any
-branch in ISA v1, and two CRC function arguments shadow the core's `c` flag.
-The `N` flag is architectural state, visible to the ISS and to future
-instructions; the shadowing is a naming issue, not a synthesis one. None is
-suppressed.
+The complete event engine mapped to **430,392 µm²** in LibreLane.
+This is 8,647 µm² above the preceding clock-gated design. The 44% placement
+trial used 516,741 µm² after clock-tree and hold repair, or 42.77% of
+the core, with 405 hold buffers. This leaves about 691,429 µm² of distributed
+row space. The routing trial reserves 36%, 10% and 15% of tracks on Metal2,
+Metal3 and Metal4 respectively. It reported 1,654 global overflow units
+before antenna repair, compared with 21,085 with the default layer reserves
+on the same placement. Post-global-route timing repair is enabled with
+a 0.075 ns hold margin. The 100 global and 32 detailed iteration limits
+remain in place.
+
+The numbers below document the experiments
+that led to this build. Earlier layouts cannot establish signoff for ISA 1.2.
+
+### Six-hour routing limit
+
+[Run 48383241369](https://github.com/toshalkumbhar8979-design/Proteus/actions/runs/48383241369)
+hit the six-hour job limit during detailed routing. Global routing reported
+94 overflow units. The first three detailed passes reported 216,101, 213,400
+and 202,739 violations. The router never reached the 32-iteration cap.
+The separate test job finished in under 24 minutes.
+
+| LibreLane 3.1.0rc1 at 31.25 ns | Hosted `17b9a7f` | Local reset and synthesis changes | Local with integrated clock gates |
+|---|---:|---:|---:|
+| Mapped cell area | 735,392 µm² | 533,366 µm² | 421,745 µm² |
+| Synthesis buffers across drive strengths | 11,055 | 2,014 | 714 |
+| Hold buffers after clock-tree synthesis | 6,601 | 6,695 | 402 |
+
+The second column of results uses standard-cell reset pins and the `DEFAULT`
+synthesis strategy. The third adds 458 integrated clock gates for 6,600
+flip-flops with shared enables. This preserves one input clock, the timing
+constraints and all storage. After clock-tree and hold repair, placed cell
+area fell from 697,758 µm² to 506,737 µm² (41.94% of the 1,208,170 µm²
+core). These are intermediate placement results.
+
+Three ungated local trials ended with disconnected detailed-route guides
+(`DRT-0218`). The default routing reserve left 79,948 overflow units.
+Changing the layer reserves reduced that to 48,728 and then 31,355.
+The hosted configuration had increased Metal3 capacity above the physical
+track count, so its 94 overflow units are not directly comparable.
+
+With the same 10% / 1% / 10% layer adjustments on Metal2 / Metal3 /
+Metal4, the clock-gated netlist reduced global overflow from 31,355 to
+364 units. The first detailed-routing pass completed in 14 min 31 s with
+97,815 violations locally. The corresponding hosted pass took 79 min 34 s
+with 216,101 violations. The machines differ and the local run resumed
+from checkpoints. These measurements cannot establish a hosted runtime.
+
+### Area budget before the EVENT extension
+
+The [competition rules](https://blog.janestreet.com/protocol-emulator-asic-competition/)
+limit the allocation to 8×4 tiles. The published 1.0 mm² is a nominal
+estimate. The local flow uses the dimensions in Tiny Tapeout's
+`tt_block_8x4_pgvdd.def`. The following snapshot is after antenna repair
+and before detailed routing at the 60% placement target.
+
+| Measurement | Area | Interpretation |
+|---|---:|---|
+| Template boundary | 1,225,260 µm² | 1,724.16 × 710.64 µm, rounded area |
+| Placeable core | 1,208,170 µm² | Denominator for core utilization |
+| Placed cells | 507,934 µm² | 42.04% of the core, 41.46% of the boundary |
+| Unoccupied row area | 700,236 µm² | 57.96% of the core, distributed across the layout |
+
+The 60% setting guides placement. It does not specify how many cells are
+present. Empty sites help spread out connections and give the tools space
+to insert buffers and diodes. Wiring also has separate limits on each
+metal layer. Before adding logic, check routing and timing at all corners.
+For example, at this checkpoint the estimated typical hold slack was
++0.016 ns, while the fast corner gave −0.208 ns using global-route
+parasitics. Extracted post-route timing is still required.
+
+The 256 × 16 program RAM, 128 × 8 data RAM, 16-entry stack and triggered
+32-entry capture remain intact. The 8×4 design still needs current GDS,
+timing, precheck and post-route simulation. The
+[competition FAQ](https://blog.janestreet.com/protocol-emulator-asic-competition/)
+also allows local Tiny Tapeout hardening followed by the custom GDS action
+and precheck.
+
+Verilator reports one unused signal. The architectural `N` flag is checked
+by the simulator, though no instruction branches on it.
 
 ## 4. Hardened build
 
@@ -144,16 +219,13 @@ synthesis figure is only an estimate of them.
 | DRC errors | 0 |
 | LVS errors | 0 |
 | Antenna, power-grid violations | 0 / 0 |
-| Gate-level tests | 23/23 pin-level pass; 3 white-box tests skipped by design. The current RTL adds seven pin-level tests, so the next hardened build will run 30 |
+| Gate-level tests | 23/23 pin-level pass; 3 white-box tests skipped by design. The current RTL adds 13 pin-level tests, so the next hardened build will run 36 |
 
 The worst path that broke the 48 MHz run needed 25.0 ns. At the declared 31.25 ns
 period the slow corner reports 8.89 ns of margin on the 8×4 build, which is more
 than the 6×4 build had (6.10 ns) even with the larger capture buffer and the two
 helper opcodes: the extra tile row gave the placer room to spread the logic.
-Area is not the constraint either — of the 1,208,170 µm² core, 469,393 µm² is
-standard-cell logic and the rest is fill, decap and the pad ring. The current
-RTL maps to 542,450 µm², so this is still true; it is the reason the memory and
-trigger were affordable at 8×4 rather than deferred.
+The earlier occupancy does not predict routability of the expanded design.
 
 OpenROAD reports three classes of non-timing violations on this build, recorded
 here rather than rounded away: 41 max-slew and 2 max-cap reports at the slow
@@ -170,15 +242,15 @@ at `https://toshalkumbhar8979-design.github.io/Proteus/`.
 ### Gate-level tests
 
 The `GATES=yes` path runs the same cocotb suite against a flattened netlist.
-Three co-simulation tests read named core registers and are skipped there; the
-rest drive real pins. The counts below are from the last hardened netlist (26
-tests: 23 pin-level, 3 skipped). The current RTL has 33 tests; its seven new
-tests are pin-level, so the next hardening will exercise 30. They pass on
-**both** the synthesis netlist and the post-place-and-route netlist, using the
-Icarus 13 build the action ships:
+Four co-simulation tests read named core registers and are skipped there.
+All 36 pin-level tests passed on the integrated-clock-gate synthesis netlist
+using Icarus 13 in Docker, including capture/replay, maximum-rate loader
+readback and the full 16-level stack unwind. Post-route results still
+belong to the previous revision.
 
 ```
-GATES=yes: 23 passed, 3 skipped, 0 failed
+Current synthesis netlist       36 passed, 4 skipped, 0 failed
+18f08e0 post-route netlist      23 passed, 3 skipped, 0 failed
 ```
 
 ## 5. Formal properties
@@ -198,8 +270,10 @@ pc_freeze  PASS   the PC does not move while the core is disabled
  stack     PASS   CALL pushes PC+1 and RET restores exactly that address
 ```
 
-This table is the 2026-12-07 re-run on the D-032 RTL; the same six properties
-and the combined proof were previously run on the 128-word build.
+All six properties passed individually in Docker on 2026-12-21 with ISA 1.2.
+Each passed both the 40-clock check and temporal induction. All six passed
+the combined 40-clock check. Pin-level tests and cycle comparison with the
+ISS cover the new EVENT operations.
 
 These are the properties the firmware and the host loader depend on. `pc_freeze`
 is what makes host reprogramming safe: `en` is low for the whole time `CFG_CS_N`
@@ -241,17 +315,19 @@ CABGA256 package at speed grade 6:
 
 | Metric | Value |
 |---|---:|
-| LUT4 | 1,611 / 24,288 (6%) |
-| Flip-flops | 544 / 24,288 (2%) |
+| TRELLIS_COMB | 4,492 / 24,288 (18%) |
+| Flip-flops | 2,015 / 24,288 (8%) |
 | I/O | 43 / 197 (21%) |
 | Block RAM / DSP | 0 / 0 (RAM maps to distributed LUT RAM) |
-| Achieved Fmax | **65.9 MHz** (nextpnr estimate) |
-| Required | 32 MHz — passes with 2.06× margin |
+| Achieved Fmax | **49.83 MHz** (nextpnr estimate) |
+| Required | 32 MHz target met |
 
-This does not replace a board run: the pins are unconstrained, so the I/O paths
-and the actual connector pinout are unverified, and no bitstream was loaded. It
-does show the RTL is portable, uses no vendor-specific constructs, and has
-comfortable margin on modest fabric.
+The ECP5 target uses distributed RAM and a resettable valid bit per word
+so reads of unwritten addresses return zero after chip reset. Both memory
+configurations passed the same 40 RTL tests in Docker. The ECP5 option is selected only for FPGA builds.
+Yosys 0.52 and nextpnr-ecp5 0.7 produced the FPGA figures above. The final
+routed estimate supersedes the placement estimate. No board was programmed
+and the pin assignment is unconstrained.
 
 ## 7. What is not proven
 
@@ -260,7 +336,7 @@ These are the honest gaps. They are not covered by the numbers above.
 - **No silicon measurement.** Every timing and power number above is a
   signoff-tool result on the hardened netlist, not a measurement of a chip.
 - **No FPGA board run.** The design is mapped and placed-and-routed for an ECP5
-  and closes timing at 65.9 MHz, but it has never driven a physical FPGA pin, and
+  and closes timing at 49.83 MHz, but it has never driven a physical FPGA pin, and
   the I/O constraints are not written.
 - **The SPI target covers modes 0–3 as four firmware images.** There is no
   hardware SPI block; CPOL and CPHA are image choices, not runtime
@@ -282,15 +358,20 @@ These are the honest gaps. They are not covered by the numbers above.
 - **The 48 MHz target was not met, and 32 MHz is the declared clock.** The
   first hardened run completed routing, DRC, LVS, and antenna checks, then
   failed post-route setup at the slow corner: WNS -4.1715 ns over 346 paths,
-  with a 25.0 ns critical path. The retimed 32 MHz (31.25 ns) build passes with
-  +6.10 ns of slow-corner slack. Every real-world rate in the docs assumes
-  32 MHz.
-- **Three co-simulation tests are RTL-only.** `test_timer_cosim`,
+  with a 25.0 ns critical path. The historical 6×4 build passed at 32 MHz
+  with +6.10 ns of slow-corner slack. The prior 8×4 build passed with
+  +8.90 ns. The expanded 8×4 design still needs timing signoff at 32 MHz.
+- **Four co-simulation tests are RTL-only.** `test_event_cosim`, `test_timer_cosim`,
   `test_opcode_sweep`, and `test_random_cosim` read named core registers, which
   the flattened gate-level netlist does not preserve. They are skipped when
-  `GATES=yes`; the other 21 pin-level tests exercise the netlist.
+  `GATES=yes`; the other 36 pin-level tests exercise the netlist.
 
 ## 8. Reproducing
+
+The [Docker quick start](replay.md#reproduce-the-experiment-in-docker)
+runs the Python, firmware and RTL checks. Pass `-e PROTEUS_ECP5=yes` to
+`docker run` to exercise the ECP5 memory implementation. The individual
+commands below assume a build environment with the named tools and PDK.
 
 ```sh
 cd test

@@ -23,11 +23,15 @@ ifneq ($(GATES),yes)
 SIM_BUILD = sim_build/rtl
 VERILOG_SOURCES += $(addprefix $(SRC_DIR)/,$(PROJECT_SOURCES))
 COMPILE_ARGS += -DSIM
+ifeq ($(PROTEUS_ECP5),yes)
+COMPILE_ARGS += -DPROTEUS_ECP5
+SIM_BUILD = sim_build/ecp5
+endif
 
 else
 
 SIM_BUILD = sim_build/gl
-# test.py skips the three white-box co-simulation tests when this is set,
+# test.py skips the four white-box co-simulation tests when this is set,
 # because the flattened netlist has no named core registers.
 export GATES
 COMPILE_ARGS += -DGL_TEST

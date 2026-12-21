@@ -26,6 +26,9 @@ OP_CRC = 12
 OP_SER = 13
 OP_RX = 14
 OP_QUAL = 15
+OP_EVENT = 16
+EVENT_NAMES = ("EV_PUSH", "EV_PLAY", "EV_STOP", "EV_MASK",
+               "EV_FAULT", "EV_STAT", "TRIG_MODE", "PIN_LIMIT")
 
 OPCODE_NAMES = {
     OP_ALU: "ALU",
@@ -44,6 +47,7 @@ OPCODE_NAMES = {
     OP_SER: "SER",
     OP_RX: "RX",
     OP_QUAL: "QUAL",
+    OP_EVENT: "EVENT",
 }
 
 ALU_NAMES = ["ADD", "ADC", "SUB", "SBC", "AND", "OR", "XOR", "CMP"]
@@ -254,6 +258,10 @@ def disassemble(word: int, pc: int | None = None) -> Decoded:
             7: ".word ; reserved QUAL 7",
         }[sub]
         text = qual_ops
+    elif op == OP_EVENT:
+        text = EVENT_NAMES[sub]
+        if sub not in (2, 5):
+            text += f" 0x{imm:02X}"
     else:
         text = f".word 0x{word:04X} ; reserved opcode"
 

@@ -31,15 +31,22 @@ loader, the capture FIFO — exists to make that argument usable and checkable.
 | Host port | SPI mode-0 loader, 32-bit frames, program readback |
 | Helpers | CRC-16/USB per byte, CRC-5/USB per bit, NRZI + bit-stuffing serialiser with its receiver, and the differential J/K mapper, for about 4,749 µm² |
 
-The ISA has sixteen instruction classes and 128 defined encodings. The encoding is
+The ISA has seventeen instruction classes and 136 opcode/subop combinations. The encoding is
 regular enough for a small decoder and readable enough for hand-written
 firmware. The complete reference is in [`isa.md`](isa.md).
 
 ## What is novel
 
+**The same table records and plays back an unfamiliar bus.** The scheduler
+can replay one byte of a captured trace or generate a firmware-defined
+sequence. The CPU can work on other pins during playback. A programmable
+XOR mask allows one recorded event to be perturbed without losing the
+original. The [two replay workflows](replay.md) exercise autonomous and
+host-assisted operation.
+
 **Timing is part of the ISA, not a peripheral.** `WAIT n` is exactly `n` clocks,
-including its own cycle. This makes a 417-cycle UART bit a two-instruction
-sequence (`WAIT 255` + `WAIT 160`) plus the pin write, with no baud generator,
+including its own cycle. This makes a 417-cycle UART bit two waits
+(`WAIT 255` + `WAIT 158`) plus four single-cycle instructions, with no baud generator,
 no prescaler, and no interrupt jitter. The same arithmetic produces I2C delays
 and SPI edges.
 
@@ -88,20 +95,29 @@ Both ends of UART, SPI, and I2C are implemented in firmware. That matters for
 the flexibility claim: the chip is not relying on a hardware block to be the
 hard part of either role.
 
+## Replaying an unfamiliar waveform
+
+The [capture and replay demo](replay.md) learns the timing of a four-bit
+sequence through the pins. Firmware exports the trace and a host script
+turns it into an assembly program. The test reloads that program into the
+same chip and measures the replay, including two changes one clock apart.
+The host needs no protocol decoder. A 32-entry FIFO and 256-word program
+store bound the recording and replay lengths.
+
 ## Verification
 
 The verification story is the part most likely to decide a close competition.
-Proteus-1 uses three independent layers:
+Proteus-1 uses five checks:
 
-1. **Directed cocotb tests through the loader.** Thirty-three tests drive real
+1. **Directed cocotb tests through the loader.** Thirty-six pin-level tests drive real
    frames, real pin waveforms, and real bus models. They check what a scope
    would see, not internal signals.
 2. **Exhaustive and randomized RTL/ISS lock-step.** Every opcode/subop pair in
-   the 16 x 8 encoding space runs on both models for 30 clocks, then a generated
-   program containing all sixteen opcode classes runs for 1,000 enabled clocks.
+   the 17 x 8 encoding space runs on both models for 30 clocks, then a generated
+   program with randomized instructions runs for 1,000 enabled clocks.
    After every clock, every architectural register must match the Python model.
    A mismatch prints the instruction, PC, and the first differing state.
-3. **Toolchain unit tests.** Nine tests cover all 128 encodings, every mnemonic,
+3. **Toolchain unit tests.** Fourteen tests cover all 136 encodings, every mnemonic,
    directives, assembler errors, ISS arithmetic, exact `WAIT` semantics, and
    stack behaviour.
 4. **Formal properties.** Six invariants are proven with yosys SAT, each as a
@@ -111,31 +127,21 @@ Proteus-1 uses three independent layers:
    empty frame shifter, stopped out-of-frame outputs are all low, and a CALL/RET
    pair moves the return-stack pointer and its data together. These are the
    properties the host loader and the firmware rely on, not decoration.
-5. **FPGA portability.** With no board available, the design was mapped,
-   placed, and routed for an ECP5 LFE5U-25F instead: 1,611 LUT4s (6%), 544
-   flip-flops (2%), and 65.9 MHz against the 32 MHz target. That proves the RTL
-   is portable and has margin, though it is not a hardware run.
+5. **FPGA portability.** The ECP5-25F build places and routes at an
+   estimated 49.83 MHz against the 32 MHz target. It uses 4,492 combinational
+   cells and 2,015 flip-flops. Both memory implementations pass the same 40
+   RTL tests. Physical pins and board behavior remain unverified.
 
-Synthesis with the IHP `typ_1p20V_25C` library maps to **542,450 µm²**, 54% of
-the nominal 8×4 tile area, with no latches and no multiply/divide cells. That
-figure includes the 256-word program memory, the 128-byte data memory, the
-16-entry stack, the triggered 32-entry capture buffer, the CRC registers and the
-line coder, so it is the current design. D-009 had rejected 256 words when the
-budget was 6×4; at 8×4 the larger memory is what the allocation is for. The
-first attempt placed 880,759 µm² (72.9% of the core) after timing repair, which
-was too dense for Metal3: global routing finished at 113.6% usage and detailed
-routing stopped on a clock-leaf guide. A retry with Metal3 derated and
-congestion disallowed is running. The trade-off is documented rather than hidden.
+The 256-word build hit GitHub’s six-hour limit in detailed routing.
+The revised reset network, synthesis strategy and integrated clock gates
+reduced mapped area from 735,392 to **430,392 µm²** in the [LibreLane
+comparison](verification.md#six-hour-routing-limit). The gates share a
+write enable across a row of storage. This removed thousands of feedback
+paths and reduced the number of hold buffers needed after clock-tree
+synthesis. Current signoff is pending.
 
-The hardened figures below are from the signed-off **8×4** build of commit
-`18f08e0`, which is the design that includes the 32-entry capture buffer, the
-CRC registers, the line coder and the receiver. The current RTL adds the
-256-word program memory, 128-byte data memory, 16-entry stack and capture
-trigger; its first GDS attempt failed detailed routing on Metal3 congestion, a
-retry with fewer hold buffers and capped DRT iterations is running, and the 542,450 µm² figure above is a synthesis
-estimate until a run lands.
-
-The design is hardened, not just synthesized. The Tiny Tapeout GDS action
+The following results describe only the earlier **8×4** build of
+`18f08e0`, before the larger memories, stack and trigger. The Tiny Tapeout GDS action
 ([run 43957356626](https://github.com/toshalkumbhar8979-design/Proteus/actions/runs/43957356626))
 produced a clean 8×4 SG13CMOS5L layout: 469,393 µm² of placed cells (38.9%) in a
 1,208,170 µm² core, 0 DRC errors, 0 LVS errors, 0 antenna violations, and a
@@ -143,39 +149,28 @@ passing precheck. Because the first run missed setup at 48 MHz, the clock was
 re-declared at 32 MHz; this build closes timing at every corner with
 **+8.90 ns** of slow-corner setup slack and 0 violating paths, and burns 8.71 mW
 typical. The 23 pin-level tests of that build also pass on its hardened netlist;
-the current suite has 33 tests, 30 of them pin-level, and the new run will
-exercise them for the first time.
+the current suite has 40 tests, including 36 pin-level tests.
 
-The honest gaps are in [`verification.md`](verification.md): no silicon,
-a small formal property set rather than full ISA equivalence, and no FPGA
-board run. Those are the next things to close,
-not things the report pretends are done.
+## What a judge can reproduce
 
-## Why this can win
+The [capture and replay experiment](replay.md) uses two programs on the
+same chip. One captures timestamped changes. A host translates that trace
+into a new program, and the chip replays the edges without knowing the
+protocol. The test measures all five output values and their timing at the
+pins, including adjacent clocks and a delay longer than one WAIT can encode.
 
-- **Flexibility is real, not a checklist.** UART, SPI, and I2C are firmware
-  images, not fixed blocks. The ISA can express PS/2, JTAG, SWD, 1-Wire, or a
-  custom bit-banged protocol without changing the die.
-- **Both roles.** Controller and target firmware exist for all three headline
-  protocols.
-- **A complete toolchain.** Assembler, disassembler, ISS, host loader, example
-  programs, and reproducible tests. A judge can rebuild and rerun everything.
-- **Verification is designed, not appended.** The ISS is an independent golden
-  model, and the co-simulation compares every register every cycle.
-- **The architecture has a point of view.** Exact cycle costs and open-drain
-  pins are the design, not features bolted on.
-- **It is honest.** The area trade-off, the missing silicon, and the untested
-  SPI modes are all written down. Judges can trust the claims that are made.
+UART, SPI and I2C use the same instruction set and pin hardware. Their
+firmware shows both sides of an exchange. The PS/2, JTAG and USB examples
+show where firmware alone suffices and where CRC and line coding help.
+The USB demonstration covers packet framing. A complete USB device and
+10BASE-T remain outside the demonstrated scope.
 
 ## What comes next
 
-The 256-word program memory is now in the design (D-032), which is what lets a
-multi-protocol image fit; a verified SRAM macro is the next step if 512 words
-are ever needed. The next capability step is a second context or core for truly
-concurrent protocols — the current single core can interleave slow protocols but
-cannot preempt a blocking wait. After that, hardware assistance for the stretch
-protocols: a Manchester encoder/decoder and CRC for low-speed USB and 10BASE-T,
-and a CAN frame filter. None of these are claimed today.
+The priority is a routed 8×4 build at 32 MHz with passing precheck, timing
+and post-route tests. A physical board run would then check the loader and
+pin timing against real peripherals. The [verification report](verification.md)
+separates the measured results from the remaining work.
 
 ## How AI was used
 
@@ -189,8 +184,8 @@ the author's.
 ## Reproduce it
 
 ```sh
-cd test && make -B                              # 31 RTL tests
-python3 -m pytest -q tools/test_isa.py          # 9 toolchain tests
+(cd test && make -B)                           # 40 RTL tests
+python3 -m pytest -q tools/test_isa.py          # 14 toolchain tests
 ./scripts/build_programs.sh                     # all example images
 ./scripts/formal.sh                             # 6 proven invariants
 ./scripts/synth_fpga.sh                         # ECP5 map, place, route, Fmax

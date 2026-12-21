@@ -33,6 +33,20 @@ module tt_um_proteus (
   wire cfg_mosi = ui_in[5];
   wire cfg_miso;
 
+  // Assert immediately, but release the large memory reset tree from a
+  // clocked source. The host leaves CS high through both release clocks.
+  reg reset_meta;
+  reg chip_rst_n;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      reset_meta <= 1'b0;
+      chip_rst_n <= 1'b0;
+    end else begin
+      reset_meta <= 1'b1;
+      chip_rst_n <= reset_meta;
+    end
+  end
+
   wire        run;
   wire        cfg_busy;
   wire        prog_we;
@@ -70,7 +84,7 @@ module tt_um_proteus (
 
   proteus_loader u_loader (
       .clk        (clk),
-      .rst_n      (rst_n),
+      .rst_n      (chip_rst_n),
       .cs_n       (cfg_cs_n),
       .sck        (cfg_sck),
       .mosi       (cfg_mosi),
@@ -92,6 +106,7 @@ module tt_um_proteus (
       .DW(16)
   ) u_prog_ram (
       .clk   (clk),
+      .rst_n (chip_rst_n),
       .we    (prog_we),
       .waddr (prog_waddr),
       .wdata (prog_wdata),
@@ -104,6 +119,7 @@ module tt_um_proteus (
       .DW(8)
   ) u_data_ram (
       .clk   (clk),
+      .rst_n (chip_rst_n),
       .we    (ram_data_we),
       .waddr (ram_data_waddr),
       .wdata (ram_data_wdata),
@@ -116,7 +132,7 @@ module tt_um_proteus (
       .DATA_AW(7)
   ) u_core (
       .clk       (clk),
-      .rst_n     (rst_n && run),
+      .rst_n     (run), // Loader clears run asynchronously on chip reset.
       .en        (run && !cfg_busy),
       .ui_in     (ui_in),
       .uio_in    (uio_in),

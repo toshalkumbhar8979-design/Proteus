@@ -48,28 +48,34 @@ module proteus_loader (
   reg [1:0] cs_s;
   reg [1:0] sck_s;
   reg [1:0] mosi_s;
+  reg       sck_prev;
 
-  always @(posedge clk) begin
+  // Asynchronous reset: the flop reset pin is driven directly instead of a
+  // reset multiplexer plus a tie-high cell on every state bit.
+  always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       cs_s   <= 2'b11;
       sck_s  <= 2'b00;
       mosi_s <= 2'b00;
+      sck_prev <= 1'b0;
     end else begin
       cs_s   <= {cs_s[0], cs_n};
       sck_s  <= {sck_s[0], sck};
       mosi_s <= {mosi_s[0], mosi};
+      sck_prev <= sck_s[1];
     end
   end
 
-  wire cs_low  = ~cs_s[1];      // conservative level for frame logic
-  wire sck_rise = sck_s[0] & ~sck_s[1];
-  assign busy = ~cs_s[0];       // halt the CPU quickly
+  // Stage zero may be metastable. Detect the edge only after stage one,
+  // aligned with MOSI, and hand off the pins and fetch port together.
+  wire cs_low   = ~cs_s[1];
+  wire sck_rise = sck_s[1] & ~sck_prev;
+  assign busy = cs_low;
 
   reg [30:0] sr;                // first 31 frame bits; the 32nd is mosi
   reg [5:0]  bit_cnt;           // 0..32
   reg [15:0] miso_shift;
   reg        miso_pending;
-  reg        read_pending;
 
   assign miso = (cs_low && miso_pending) ? miso_shift[15] : 1'b0;
 
@@ -78,13 +84,12 @@ module proteus_loader (
   wire [7:0]  addr  = frame[23:16];
   wire [15:0] dat   = frame[15:0];
 
-  always @(posedge clk) begin
+  always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       sr           <= 31'b0;
       bit_cnt      <= 6'd0;
       miso_shift   <= 16'b0;
       miso_pending <= 1'b0;
-      read_pending <= 1'b0;
       run          <= 1'b0;
       prog_we      <= 1'b0;
       prog_waddr   <= 8'b0;
@@ -97,14 +102,6 @@ module proteus_loader (
       // One-cycle write pulses.
       prog_we <= 1'b0;
       data_we <= 1'b0;
-
-      // Pipelined readback: the address was set on the previous clock, and the
-      // program RAM has had a full cycle to drive cfg_rdata.
-      if (read_pending) begin
-        miso_shift   <= cfg_rdata;
-        miso_pending <= 1'b1;
-        read_pending <= 1'b0;
-      end
 
       if (!cs_low) begin
         // Idle: clear the receive path, but keep a pending readback response so
@@ -123,6 +120,11 @@ module proteus_loader (
         if (bit_cnt < 6'd32) begin
           sr      <= {sr[29:0], mosi_s[1]};
           bit_cnt <= bit_cnt + 6'd1;
+
+          // Prefetch after the address byte. At clk/4 the synchronized
+          // final SCK edge leaves just one clock for MISO setup before
+          // the next frame. A partial command must never publish a reply.
+          if (bit_cnt == 6'd15) cfg_raddr <= frame[7:0];
 
           if (bit_cnt == 6'd31) begin
             // Full frame is now visible as `frame`. Commit it.
@@ -144,8 +146,8 @@ module proteus_loader (
                 run <= dat[0];
               end
               8'h04: begin
-                cfg_raddr    <= addr;
-                read_pending <= 1'b1;
+                miso_shift   <= cfg_rdata;
+                miso_pending <= 1'b1;
               end
               default: begin
                 // 0x00 and unknown commands do nothing.

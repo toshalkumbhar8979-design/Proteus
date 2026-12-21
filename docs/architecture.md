@@ -15,28 +15,36 @@ therefore be written as a timing diagram.
 
 ## 2. Block diagram
 
-```
-                       ┌──────────────────────────────────────────────┐
-  ui_in[7:5] ─────────►│ loader: SPI target, 32-bit frames, readback   │
-  uo_out[7]  ◄─────────│ run control, program/data write ports        │
-                       └───────┬───────────────────────┬──────────────┘
-                               │ program words         │ data bytes
-                               ▼                       ▼
-                       ┌───────────────┐       ┌───────────────┐
-                       │ 256 x 16      │       │ 128 x 8       │
-                       │ program RAM   │       │ data RAM      │
-                       └───────┬───────┘       └───────┬───────┘
-                               │ instr                 │ data
-                       ┌───────▼───────────────────────▼───────┐
-  ui_in[4:0] ─────────►│                                       │
-  uio_in[7:0] ────────►│  Proteus-1 core                       │──► uo_out[6:0]
-                       │  A, X, Y, PC[7:0], Z/C/N, 16-deep stack│◄── uio_out[7:0]
-                       │  ALU, shifts, pin ops, branches       │──► uio_oe[7:0]
-                       │  16-bit cycle timer                   │──► uio_od[7:0]
-                       │  CRC-16, CRC-5, NRZI line coder       │
-                       │  32 x 32 capture FIFO + trigger       │
-                       └───────────────────────────────────────┘
-```
+![Proteus-1 data paths, trigger, event scheduler and masked outputs](images/block_diagram.png)
+
+[Vector diagram](images/block_diagram.pdf) · [Source](figures/block_diagram.tex) · [Firmware demos](replay.md)
+
+### How scheduled outputs work
+
+1. **Fill the table.** The capture engine records 32-bit entries consisting
+   of a 16-bit timestamp and two sampled bytes. Alternatively, firmware
+   appends entries using EV_PUSH. Capture and scheduling reuse the same
+   storage and read port to limit area.
+2. **Select a trigger.** The original mask and value comparison is still
+   the default. Entry, exit and consecutive-match modes qualify a recording
+   without polling. The triggering sample establishes a baseline.
+3. **Play from the oldest entry.** EV_PLAY immediately emits the first
+   sample. A separate cursor advances once per enabled clock and compares
+   against the next timestamp. The scheduler has its own read pointer.
+   Neither the FIFO contents nor the CPU timer are consumed.
+4. **Select the output.** For one configured index, a programmable XOR
+   mask can invert data bits. The final selector combines scheduled bits
+   with the CPU output latch. UIO direction and open-drain control remain
+   with firmware. The loader overrides UO and pauses both engines.
+5. **Finish or cancel.** WAIT and HALT leave playback running. The final
+   sample remains visible until release. EV_STOP exposes the CPU latch.
+   CAP_CLR also clears the table. While playing, incompatible operations
+   are rejected and firmware can detect the rejection via EV_STAT.
+
+An independent pin-wait budget lets software recover when a peripheral
+stops responding. A match on the final permitted sample succeeds. A zero
+budget preserves indefinite waits. See [ISA 1.2](isa.md#317-event-opcode-16)
+for reset behavior, flag assignments and exact clock counts.
 
 ## 3. Core
 
@@ -54,8 +62,15 @@ therefore be written as a timing diagram.
 | Cycle timer | 16 | 0 |
 | Capture pointers/count | 5 + 5 + 6 | 0 |
 
-Every flop has an explicit reset. The program and data RAM arrays are the only
-state without a hardware reset; the loader writes them before `run` is released.
+Chip reset asserts asynchronously. A two-flop release synchronizer drives the
+loader and both RAM arrays. The loader's registered `run` releases the CPU
+and capture engine. A software stop preserves both arrays for restart.
+
+For the optional ECP5 build, `PROTEUS_ECP5` selects distributed RAM with
+one valid bit per address. Chip reset invalidates every word. Reads return
+zero until a write sets that word's valid bit. This keeps the same visible
+reset behavior on FPGA hardware that lacks a whole-array clear. The ASIC
+uses the reset pins of its storage flops directly.
 
 ### 3.2 Single-cycle execution
 
@@ -71,7 +86,7 @@ PC -> 256:1 instruction mux -> decode -> ALU/next-PC mux -> PC
 This is the path the area report and the future place-and-route run have to
 close at the target clock. The 8-bit PC doubles the fetch mux, which the 8×4
 allocation absorbs: D-009 rejected 256 words when the budget was 6×4, but the
-current design maps to 542,450 µm², 54% of the 8×4 allocation, and the last
+standalone ungated estimate is 526,653 µm², 52.6% of nominal 8×4 area. The last
 hardened 8×4 netlist closed timing with 8.90 ns of slow-corner slack (D-032).
 
 ### 3.3 Cycle accounting
@@ -201,7 +216,9 @@ It is independent of the CPU and remains alive across core resets.
 - `0x04` latches a program word for the next frame's MISO readback.
 - `0x00` is a no-op / readback frame.
 
-`SCK`, `CS_N`, and `MOSI` are synchronized with two flops. The host must keep
+`SCK`, `CS_N`, and `MOSI` are synchronized with two flops. Only the second
+stage controls the CPU and loader. The read address is available after 16
+bits so the final edge can publish MISO even at the maximum SCK rate. The host must keep
 `SCK <= clk/4` and hold `CS_N` for at least two clocks around a frame. The CPU
 is held while `CS_N` is low, and held in reset while `run=0`. The normal
 sequence is: write control 0, load words/bytes, write control 1.
@@ -214,16 +231,16 @@ leave them static while the CPU is running if the firmware uses them.
 | Configuration | Mapped cell area (D-009) | Fraction of nominal 6x4 | Decision |
 |---|---:|---:|---|
 | 256 x 16 program, 64 x 8 data | 420,028 µm² | 56% | rejected (D-009) |
-| 128 x 16 program, 64 x 8 data | 257,363 µm² | 34% | **selected** |
+| 128 x 16 program, 64 x 8 data | 257,363 µm² | 34% | selected for the earlier 6×4 build |
 
 The table records the program-memory decision as it was measured (D-009), when
 the budget was 6×4. At 8×4 that trade-off was revisited (D-032): doubling the
 array to 256 words adds 162k µm², and the current design — 256 x 16 program,
 128 x 8 data, a 16-entry stack, the 32-entry capture buffer with its trigger,
-the CRC registers and the line coder — maps to 542,450 µm², 54% of the 8×4
+the CRC registers and the line coder — maps to 526,653 µm² without clock gating, 52.6% of the 8×4
 allocation. The first hardened attempt placed 880,759 µm², 72.9% of the core
 after timing repair; that was too dense for Metal3 and detailed routing failed,
-so a derated retry is running. The 64% estimate that stood here was optimistic.
+and two later attempts exceeded six hours. See [verification](verification.md).
 
 The 128-word build was the right answer for 6×4 and is kept as the measured
 history. The 256-word build removes the code-size ceiling that forced every
@@ -248,16 +265,24 @@ verified (see D-006).
 Compared with an RP2040 PIO state machine, Proteus-1 has a conventional
 processor programming model and a real assembler/ISS, at the cost of less
 parallelism. Compared with a fixed peripheral set, it can become a protocol
-that did not exist at tapeout. The next step is a dual-core or multi-context
-version, which the 8x4 allocation has the room for and the ISA does not yet
-have the state for.
+that did not exist at tapeout. A second execution context would need new architectural
+state and a fresh routing and timing assessment.
 
 ## 7. Timing and clocking
 
+All RTL uses the rising edge of `clk`. The ASIC synthesis flow maps groups
+of eight or more registers sharing an enable to the IHP `sg13cmos5l_lgcp_1`
+integrated clock gate. Its internal latch holds the enable stable during
+the high phase of the clock. An inactive memory row can therefore retain
+its contents without a feedback multiplexer on every bit. Chip reset still
+clears the rows when their clock is stopped. No RTL logic generates another
+clock. The timing flow checks the clock-gate enables, and gate-level tests
+cover reset, writes, readback and restart.
+
 Target: **32 MHz** (31.25 ns). The first hardened run at 48 MHz passed DRC,
 LVS, and antenna checks but missed the slow-corner setup constraint by 4.17 ns
-over 346 paths; the critical path needs 25.0 ns. At 32 MHz the same path has
-6.25 ns of margin. The UART examples keep 417 cycles/bit, which is 76.8 kbaud
+over 346 paths; the critical path needs 25.0 ns. That earlier path would have 6.25 ns of margin
+at 32 MHz. The expanded design needs its own post-route timing report. The UART examples keep 417 cycles/bit, which is 76.8 kbaud
 with 0.08% error. `i2c_master.s` uses `WAIT 156` for roughly 100 kHz, and
 `i2c_master_400k.s` uses `WAIT 38` for roughly 386 kHz. `ps2_device.s` uses
 `WAIT 167` to stay near 10.5 kHz. SPI master uses a slower, branchy bit loop for
@@ -269,8 +294,9 @@ Tiny Tapeout GDS action is the authority for the final timing and precheck, and
 the 32 MHz build passed it: slow-corner setup slack is +8.90 ns with 0 violating
 paths, and the signed-off 8×4 netlist uses 469,393 µm² of placed cells in a
 1,208,170 µm² core, 38.9% utilisation. That run predates the 256-word memory,
-the 16-entry stack and the trigger; the current synthesis is 542,450 µm² and
-needs its own hardening run before its placed area is quoted as measured.
+the 16-entry stack and the trigger. The standalone ungated estimate is
+526,653 µm². LibreLane with integrated gating maps to 430,392 µm².
+The expanded design needs its own post-route signoff.
 `src/config.json`
 and `info.yaml` declare 31.25 ns / 32 MHz; do not raise the clock without a new
 hardened timing run and a fresh protocol-rate check.
@@ -286,7 +312,7 @@ hardened timing run and a fresh protocol-rate check.
   long traces.
 - No interrupts. A blocking `WAIT_PIN` stalls the CPU; concurrent protocols
   require interleaving by hand.
-- No SRAM macro. The flop-based program memory is the largest block at 324k µm²,
+- No SRAM macro. The flop-based program memory is the largest block at 310k µm²,
   and the reason a future revision would need the SRAM flow rather than more
   tiles: 8x4 is already the declared allocation.
 - The I2C examples require external pull-ups and a shared ground, as any I2C bus

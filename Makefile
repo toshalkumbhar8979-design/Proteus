@@ -1,7 +1,7 @@
 # Proteus-1 top-level build.
 #
-#   make test       RTL cocotb suite (33 tests)
-#   make tools      assembler/disassembler/ISS unit tests (9 tests)
+#   make test       RTL cocotb suite
+#   make tools      assembler/disassembler/ISS unit tests
 #   make programs   assemble every example into build/programs
 #   make synth      Yosys area estimate against IHP CMOS5L
 #   make formal     Yosys SAT proofs of six core properties
@@ -42,7 +42,9 @@ fpga:
 # The PNG in the README is rasterised from the TikZ PDF at 300 dpi so the figure
 # stays crisp on GitHub. Both steps are deterministic; nothing is hand-edited.
 figures:
+	mkdir -p build/figures
 	tectonic -X compile docs/figures/block_diagram.tex --outdir build/figures
+	cp build/figures/block_diagram.pdf docs/images/block_diagram.pdf
 	@$(PYTHON) -c "import pymupdf; d = pymupdf.open('build/figures/block_diagram.pdf'); d[0].get_pixmap(matrix=pymupdf.Matrix(300/72, 300/72), alpha=False).save('docs/images/block_diagram.png')" \
 	  || echo "note: install pymupdf to refresh docs/images/block_diagram.png"
 

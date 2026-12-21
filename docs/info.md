@@ -86,11 +86,11 @@ actual pad, and protocol firmware owns debouncing and majority sampling.
    `ui_in[4]` = TDO to a target's TAP, then load `programs/jtag_idcode.s`.
    `uo_out` becomes `0xC3` when the target returns IDCODE `0x1A5A5A5D`, and
    `0xE7` otherwise.
-7. Rebuild and rerun the simulation with `cd test && make -B`; all 33 tests
+7. Rebuild and rerun the simulation with `cd test && make -B`; all 40 tests
    should pass.
 
-On power-up the program memory is undefined, so the chip does nothing until the
-host loads an image and sets `run=1`.
+Chip reset clears program and data memory. Hold CS high for two clocks after
+reset release. Load an image before setting `run=1`. A software stop preserves RAM.
 
 ## External hardware
 

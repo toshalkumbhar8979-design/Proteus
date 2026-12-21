@@ -10,33 +10,26 @@ and time, plus a host loader and a capture FIFO for looking at live buses.
 
 ## In sixty seconds
 
-Most entries in this competition demonstrate a protocol; Proteus-1 makes the
-choice of protocol a firmware decision, then tries to remove every reason that
-decision could be wrong. The ISA is built so that **a program is also a timing
-specification**: every instruction retires in exactly one clock, `WAIT n` burns
-exactly `n` clocks, and a pin can be tested, toggled, or released open-drain in a
-single instruction, so a bit period is a number in the source rather than a
-property frozen at tape-out. That is what lets one 8×4 die be a UART, an SPI
-controller in all four modes, an I2C target at two rates, PS/2 device and receiver, and a JTAG
-master with no mode switch, and what makes a new protocol an assembly file instead
-of a new chip. The unusual parts are the verification, the observability and the
-line-code hardware: `WAIT` and the pin edges are proved by formal invariants, the
-assembler, ISS and RTL are held together by an exhaustive encoding sweep and a
-1,000-cycle randomised co-simulation, a 32-entry capture buffer with a roll mode and a pattern
-trigger lets the chip record a live bus as well as drive it, and CRC-16/USB, CRC-5/USB and
-an NRZI-plus-stuffing serialiser mean line-coded protocols cost firmware loops
-instead of bit budgets. Everything claimed here reproduces from a command in this
-file, including the mistakes the verification found.
+Proteus-1 turns one 8×4 chip into a UART, an SPI controller or target, an
+I2C peer, a PS/2 interface or a JTAG controller by loading different firmware.
+Ordinary instructions take one clock. The assembler, simulator and RTL share
+a timing model that lets a program specify the spacing between pin changes.
 
-![Proteus-1 block diagram: the host loader feeding program and data memory, the
-single-cycle core, pin registers and capture, and the pad ring](docs/images/block_diagram.png)
+**[Capture and replay with one upload](docs/replay.md).** A trigger starts
+recording, then an independent scheduler reproduces the captured waveform
+while the CPU is halted. Firmware can also queue its own events, change one
+symbol with an XOR mask, and keep driving unrelated pins. A separate host
+compiler remains available for editing a recording before replay.
 
-*One core, two memories, two protocol helpers, twenty-four pins. Each memory sits directly above the
-core port that addresses it, so every net is a straight stub in a gutter and no
-wire crosses a block. Every arrow is a net that exists in
-[`src/tt_um_proteus.v`](src/tt_um_proteus.v). Source:
-[`docs/figures/block_diagram.tex`](docs/figures/block_diagram.tex); rebuild with
-`make figures`.*
+The test suite also checks UART, SPI and I2C waveforms, exercises the USB
+line coder and CRC helpers, and compares all 136 opcode/subop pairs against
+the instruction-set simulator. Six formal properties cover specific control
+and storage invariants. The expanded design still needs a passing GDS run.
+
+![Proteus-1 architecture showing capture, scheduler and output selection](docs/images/block_diagram.png)
+
+*Capture and replay share the 32-entry table below the core.
+[Architecture](docs/architecture.md) · [Diagram source](docs/figures/block_diagram.tex) · [Vector PDF](docs/images/block_diagram.pdf)*
 
 ![Proteus-1 in five scenes: UART, I2C, PS/2, a USB data packet and the capture buffer, each recorded from its cocotb run](docs/images/demo.gif)
 
@@ -79,22 +72,22 @@ come from the passing [GDS run](https://github.com/toshalkumbhar8979-design/Prot
 | Item | Result |
 |---|---|
 | RTL | 6 Verilog-2001 modules, one clock, every flop reset or loaded before use |
-| Cocotb tests | **33/33 pass** (reset, loader, 256-word program/128-byte data/16-deep stack, ALU/memory, waits, timer, UART, SPI controller/target modes 0–3, I2C master/target 100/400 kHz, PS/2 both directions, JTAG master, capture + trigger + overflow + roll + 16-bit timestamp span, CRC-16/CRC-5, USB line code transmit and receive, a differential USB packet with SE0, opcode sweep, co-simulation) |
-| RTL vs ISS | all 128 opcode/subop encodings executed in lock-step, plus 1,000 randomized cycles; every architecturally visible register compared |
-| Assembler/ISS tests | **9/9 pass** |
-| Synthesis | **542,450 µm²** mapped IHP `typ_1p20V_25C` cells: 54.1% of the 8×4 allocation (72% of a 6×4 tile set, for comparison) |
+| Cocotb tests | **40/40 pass** (scheduler, autonomous replay, indexed faults, bounded waits, reset, back-to-back loader at clk/4, replay, 256-word program/128-byte data/16-deep stack, ALU/memory, waits, timer, UART, SPI controller/target modes 0–3, I2C master/target 100/400 kHz, PS/2 both directions, JTAG master, capture + trigger + overflow + roll + 16-bit timestamp span, CRC-16/CRC-5, USB line code transmit and receive, a differential USB packet with SE0, opcode sweep, co-simulation) |
+| RTL vs ISS | all 136 opcode/subop encodings executed in lock-step, plus 1,000 randomized cycles; every architecturally visible register compared |
+| Assembler/ISS tests | **14/14 pass** |
+| Synthesis | **430,392 µm²** mapped in LibreLane with IHP integrated clock gates. The standalone ungated comparison measured 526,653 µm². See [verification](docs/verification.md#3-synthesis-and-lint). |
 | Latches / multiply / divide | none (`check -assert` passes) |
-| Lint | Verilator `-Wall`: three warnings (two name-shadowing in the CRC functions, one unused `N` flag); none affect synthesis |
-| GDS / precheck | **last completed run (commit `18f08e0`) was clean**: 0 DRC errors, 0 LVS errors, precheck and gate-level test passed. The current RTL's first 8×4 attempt (run 47904837019) **failed detailed routing**: Metal3 finished at 113.6% usage. Two layer-capacity retries cut global-route overflow from 53,565 to 95, but detailed routing then hit GitHub's 6-hour limit. A 256-word retry with fewer hold buffers and capped DRT iterations is running |
-| Post-route timing | **32 MHz passes all three corners**: slow-corner setup slack **+8.90 ns**, 0 violating paths, hold positive everywhere |
+| Lint | Verilator reports one unused architectural flag, `N`. |
+| GDS / precheck | **Pending for this RTL.** [Run 48383241369](https://github.com/toshalkumbhar8979-design/Proteus/actions/runs/48383241369) timed out in detailed routing. The last passing design was `18f08e0`. |
+| Post-route timing | **Historical result for `18f08e0` at 32 MHz**: slow-corner setup slack **+8.90 ns**, 0 violating paths, hold positive everywhere |
 | Hardened area | **1,724 × 711 µm** 8×4 die, 469,393 µm² of placed cells (38.9% of a 1,208,170 µm² core), 8.71 mW typical at 32 MHz — last signoff, predating the memory/stack/trigger change; the current RTL's first attempt placed 880,759 µm² (72.9%) and failed detailed routing, so there is no current signoff yet |
-| Gate-level | **23/23 pin-level tests pass** on the post-place-and-route netlist (last hardened run; the current suite adds seven pin-level tests, so the next run will exercise 30); the three white-box co-simulation tests are skipped by design |
+| Gate-level | **36/36 pin-level tests pass** on the current synthesis netlist. Post-route results of 23/23 belong to `18f08e0`. Four white-box checks run at RTL only. |
 | Formal | **6 invariants proved** with yosys SAT, bounded and by induction (PC freeze, timer monotonicity, FIFO bound, loader frame isolation, idle outputs, CALL/RET return stack) |
-| FPGA portability | ECP5 25k: 1,611 LUT4 (6%), 544 FF (2%), **65.9 MHz** against the 32 MHz target — mapped and routed, no board needed |
+| FPGA portability | ECP5 25k, 4,492 combinational cells, 2,015 flip-flops, **49.83 MHz** routed estimate against a 32 MHz target. No board run. |
 
 ## The layout
 
-![Proteus-1 layout rendered from the submitted GDS with KLayout: standard-cell
+![Proteus-1 layout rendered from the earlier 8×4 GDS with KLayout: standard-cell
 rows under Metal1 to Metal4, with the Metal4 power straps running the full
 height of the die](docs/images/die.png)
 
@@ -104,7 +97,7 @@ artifact of the signed-off 8×4 run (commit `18f08e0`), 1800 px across the
 Metal1–Metal3, the dark vertical bars are the Metal4 power straps, and the
 pale margins are fill cells: 469,393 µm² of logic in a 1,208,170 µm² core,
 38.9% full, which is why the right-hand end of the core is empty rather than
-cropped. The submitted GDS carries the design only — 28,191 standard cells
+cropped. The earlier GDS carries the design only — 28,191 standard cells
 plus fill, no pad instances — so this is the design area, not the assembled
 chip. Rebuild with `make die` after
 `gh run download 43957356626 -n tt_submission -D build/sub`.*
@@ -112,13 +105,13 @@ chip. Rebuild with `make die` after
 ## One core, every protocol
 
 There is no UART block, no SPI block, no I2C block. The table below is the same
-core running eighteen different images across ten protocol roles.
+core running 22 firmware images across ten protocol roles.
 Every row is a cocotb test against the RTL through the real loader, not a
 hand-written waveform.
 
 | Protocol | Role | Timing at 32 MHz | Mechanism in firmware | Test |
 |---|---|---|---|---|
-| UART 8N1 | transmitter | 76.8 kbaud, 417 clocks per bit | `WAIT 417` per bit, `SETB`/`CLRB` on the TX pin | `test_uart_tx` |
+| UART 8N1 | transmitter | 76.8 kbaud, 417 clocks per bit | `ROR`, `OUT UO`, two waits and loop control | `test_uart_tx` |
 | UART 8N1 | receiver | 76.8 kbaud | `WAIT` to the bit centre, sample `ui_in` | `test_uart_rx` |
 | SPI | controller | modes 0–3, both clock polarities | drive SCK, sample on the active edge | `test_spi_master`, `test_spi_other_modes` |
 | SPI | target | modes 0–3 | `WAIT_PIN` on the selected SCK edge, shift on the pad | `test_spi_target`, `test_spi_target_modes` |
@@ -129,6 +122,7 @@ hand-written waveform.
 | JTAG | master | TCK half period from `WAIT` | TAP walk to Shift-DR, 32-bit DR scan | `test_jtag_idcode` |
 | USB low speed | data packet | 21/22-clock dither, 1.506 Mbit/s (inside ±1.5%) | `SER_LD`/`SER_NEXT` line code, `SER_JK` differential pair on D-/D+, SE0 end-of-packet, `CRC16_ADD`/`LO`/`HI` payload CRC | `test_usb_data_packet` |
 | USB low speed | packet receiver | 21 clocks per bit | `RX_RST`/`RX_BIT` undo NRZI and stuffing, violation latched | `test_nrzi_receive` |
+| Scheduler | replay | one output update per clock | Masked output, timed events, indexed bit flips | `test_scheduled_fault`, `test_autonomous_replay` |
 | Capture | analyzer | every pin change, 32 entries deep with 16-bit timestamps; FIFO or roll mode | `CAP_EN`, drain through `CAP_UI`/`CAP_UIO`/`CAP_TS`/`CAP_TSH` | `test_capture`, `test_capture_overflow`, `test_capture_roll`, `test_capture_timestamp_span` |
 
 Both ends of UART, SPI and I2C are firmware. That is the flexibility claim made
@@ -147,8 +141,8 @@ IDCODE. Regenerate with `python scripts/make_waveform.py` after
 
 ## ISA at a glance
 
-Sixteen-bit words: 4-bit opcode, 3-bit sub-opcode, 1-bit port/immediate selector,
-8-bit immediate. Fourteen instruction classes cover ALU, shifts, load/store, pin I/O, branches, calls, waits, timer, capture, CRC, and the USB line coder. The full encoding, flag rules,
+Sixteen-bit words: 5-bit opcode, 3-bit sub-opcode,
+8-bit immediate. Seventeen instruction classes cover ALU, shifts, load/store, pin I/O, branches, calls, waits, timer, capture, events, CRC, and the USB line coder. The full encoding, flag rules,
 and cycle costs are in [`docs/isa.md`](docs/isa.md).
 
 ```
@@ -204,13 +198,17 @@ SPI mode 0, 32-bit frames `{command, address, data}`, MSB first:
 `SCK ≤ clk/4`. The CPU is held in reset while `run=0` and held while `CS_N` is
 low. The reference MicroPython host in [`host/proteus_host.py`](host/proteus_host.py)
 fills unused program words with `NOP` and data bytes with zero before loading,
-because ASIC RAM powers up undefined.
+so a software restart cannot inherit code or data from an earlier image. Chip
+reset clears both arrays. Keep CS high for two clocks after reset release.
 
 ## Example firmware
 
 | Program | Demonstrates |
 |---|---|
 | [`selftest_basic.s`](programs/selftest_basic.s) | ALU, flags, direct/indexed memory, bit ops, timer signature |
+| [`autonomous_replay.s`](programs/autonomous_replay.s) | Record a UI waveform and replay it directly on UO |
+| [`event_fault.s`](programs/event_fault.s) | Cross a timestamp wrap and corrupt one symbol |
+| [`pin_guard.s`](programs/pin_guard.s) | Reject glitches and detect a silent peer |
 | [`uart_tx.s`](programs/uart_tx.s) | 8N1 transmitter, 76.8 kbaud at 32 MHz, exact 417-cycle bits |
 | [`uart_rx.s`](programs/uart_rx.s) | 8N1 receiver, centre sampling, 76.8 kbaud |
 | [`spi_master.s`](programs/spi_master.s) | SPI modes 0–1 (CPOL=0), MSB first, `0xA5` |
@@ -226,10 +224,26 @@ because ASIC RAM powers up undefined.
 | [`ps2_receive.s`](programs/ps2_receive.s) | PS/2 device receive: host clock on `ui_in[0]`, data on `ui_in[1]`, 11-bit frame |
 | [`jtag_idcode.s`](programs/jtag_idcode.s) | JTAG master: resets a TAP, walks to Shift-DR, clocks 32 bits, checks a default IDCODE |
 | [`capture_demo.s`](programs/capture_demo.s) | Capture FIFO records pin changes, firmware drains it |
+| [`capture_export.s`](programs/capture_export.s) | Triggered trace export for [cycle-exact replay](docs/replay.md) |
 | [`capture_span.s`](programs/capture_span.s) | Two `ui[2]` edges 300 clocks apart; proves the 16-bit capture timestamp span |
 | [`usb_data_tx.s`](programs/usb_data_tx.s) | USB low-speed data packet: SYNC, PID, two payload bytes, CRC-16/USB, NRZI + stuffing |
 
 ## Quick start
+
+### Run the tests in Docker
+
+From the repository root in PowerShell, run
+
+```powershell
+docker build -t proteus-test:local -f test/Dockerfile test
+docker run --rm --network none -v "${PWD}:/work" proteus-test:local
+```
+
+The image includes Icarus 13 from the LibreLane toolchain. It runs the Python
+tests, assembles every example and runs the complete RTL suite. Build products
+stay in the mounted checkout. The GDS workflow uses the Tiny Tapeout action.
+
+### Local tools
 
 Prerequisites: Icarus Verilog 12+, Python 3.11+, `cocotb` 2.x, `pytest`, and
 Yosys for synthesis. Everything below runs from the repository root unless the
@@ -243,7 +257,7 @@ python3 -m pytest -q tools/test_isa.py
 ./scripts/build_programs.sh
 python3 tools/proteus_iss.py build/programs/uart_tx.json --cycles 2000 --trace
 
-# 3. RTL simulation: 31 cocotb tests, about 140 s, no gate-level netlist needed.
+# 3. RTL simulation: 40 cocotb tests, no gate-level netlist needed.
 cd test && python3 -m pip install -r requirements.txt && make -B && cd ..
 
 # 4. Area against the IHP cells (PDK_ROOT must point at IHP-Open-PDK).
@@ -294,27 +308,29 @@ scripts/   synthesis, area, formal and figure/animation helpers
 
 The RTL, assembler, ISS, and tests are complete for the competition baseline.
 The program memory is 256 words, doubled from the 128-word build that was the
-right answer at 6×4. At 8×4 the larger array is 324k µm² and the whole design
-maps to 54% of the allocation before placement, so it is headroom well spent:
-the USB demo alone is 116 instructions, which left almost no room in the old
-build.
+right answer at 6×4. The USB demo alone is 116 instructions. With the larger memories and
+shared clock enables, LibreLane maps the full design to 430,392 µm².
+The pin-level regression exercises the integrated clock gates on the
+synthesis netlist.
 There is no SRAM macro, no interrupt controller, and no data-memory readback
 command. The first hardened run passed DRC, LVS, and antenna checks but missed
 post-route setup at 48 MHz; the design was retimed to 32 MHz and the rerun
 **passed**, with +8.90 ns of slow-corner setup slack and zero violating paths.
-The last completed GDS and gate-level jobs are green. The current RTL's first 8×4 attempt failed detailed routing on Metal3 congestion; a derated retry is running, so no current timing or area signoff is claimed. See
+That result predates the larger memories. The last two hosted routing attempts
+hit six hours. Current timing and area signoff remain open. See
 [`docs/verification.md`](docs/verification.md) for the exact numbers and the
 honest list of unproven items, and the
 [submission checklist](docs/submission-checklist.md#bottom-line) for what is
 still open.
 
-In short: **ready to hand over, not yet handed in.** The design is complete and
-green; the competition's submission form has not been opened yet.
+**Submission is pending.** The expanded design still needs a passing Tiny
+Tapeout GDS run and precheck. The [capture and replay demo](docs/replay.md)
+can be reproduced today in Docker.
 
 ## Competition context
 
-- [Jane Street protocol emulator competition](https://www.janestreet.com/tech-talks/)
-- [Tiny Tapeout](https://tinytapeout.com/)
+- [Jane Street protocol emulator competition](https://blog.janestreet.com/protocol-emulator-asic-competition/)
+- [Tiny Tapeout competition rules](https://tinytapeout.com/competitions/jane-street-tt-protocol-emulator/)
 - [Tiny Tapeout IHP template](https://github.com/TinyTapeout/ttihp-verilog-template)
 - [IHP Open PDK](https://github.com/IHP-GmbH/IHP-Open-PDK)
 

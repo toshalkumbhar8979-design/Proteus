@@ -15,8 +15,8 @@ Wiring (defaults, change to match your board):
     host GND    -> chip GND
 
 The loader runs at 100 kHz by default, well below the chip's clk/4 limit.
-Program memory powers up undefined, so load_image() writes NOP to every unused
-program word and zero to every unused data byte before writing the image.
+Software stop preserves RAM. Each load fills unused program words with NOP
+and unused data bytes with zero so the previous image cannot leak through.
 
 Usage:
     import proteus_host
@@ -32,7 +32,7 @@ import time
 
 PROG_WORDS = 256
 DATA_BYTES = 128
-NOP = 0x0000
+NOP = 0x3800  # OP_MISC, subop 0. Word zero is ADD A, 0 and changes flags.
 
 CMD_NOP = 0x00
 CMD_WRITE_PROG = 0x01
@@ -53,10 +53,8 @@ class ProteusHost:
     def _frame(self, command, address, data):
         """Shift one 32-bit frame and return the 32 MISO bits.
 
-        The loader updates MISO on the rising SCK edge, so the host samples
-        MISO just before each rising edge and changes MOSI after sampling.
-        This is the mode-0 relationship with the sample point on the falling
-        side, which the pipelined readback requires.
+        Set MOSI while SCK is low and sample MISO just before the rising
+        edge. The loader advances its reply after synchronizing that edge.
         """
         word = ((command & 0xFF) << 24) | ((address & 0xFF) << 16) | (data & 0xFFFF)
 
@@ -65,9 +63,9 @@ class ProteusHost:
 
         rx = 0
         for i in range(32):
-            rx = (rx << 1) | self.miso.value()
             self.mosi.value((word >> (31 - i)) & 1)
             time.sleep_us(self.half)
+            rx = (rx << 1) | self.miso.value()
             self.sck.value(1)
             time.sleep_us(self.half)
             self.sck.value(0)

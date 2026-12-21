@@ -32,6 +32,8 @@ from proteus_isa import (
     OP_CAP,
     OP_CRC,
     OP_QUAL,
+    OP_EVENT,
+    EVENT_NAMES,
     OP_RX,
     OP_SER,
     OP_IO,
@@ -448,6 +450,13 @@ def encode_instruction(op: str, args: list[str], symbols: dict[str, int], lineno
     if m == "QUAL_STAT":
         want(0)
         return encode(OP_QUAL, 2, 0)
+    if m in EVENT_NAMES:
+        sub = EVENT_NAMES.index(m)
+        if sub in (2, 5):
+            want(0)
+            return encode(OP_EVENT, sub, 0)
+        want(1)
+        return encode(OP_EVENT, sub, expr(0))
 
     raise AsmError(lineno, f"unknown mnemonic {op!r}")
 
@@ -513,7 +522,7 @@ def assemble(text: str, source_name: str = "<input>") -> Image:
                 raise AsmError(line.lineno, ".align n")
             n = eval_expr(line.operands[0], image.symbols, line.lineno)
             if n <= 0:
-                raise AsmError(line.lineno, ".align needs a positive power of two")
+                raise AsmError(line.lineno, ".align needs a positive multiple")
             if section == "text":
                 addr = ((addr + n - 1) // n) * n
             else:
@@ -600,8 +609,10 @@ def assemble(text: str, source_name: str = "<input>") -> Image:
             n = eval_expr(line.operands[0], image.symbols, line.lineno)
             if section == "text":
                 while addr % n:
-                    image.program[addr] = 0
-                    listing.append(f"{addr:02X}: 0000    ; align")
+                    # Padding may execute between a comparison and a branch.
+                    word = encode(OP_MISC, 0)
+                    image.program[addr] = word
+                    listing.append(f"{addr:02X}: {word:04X}    ; align")
                     addr += 1
             else:
                 while daddr % n:
@@ -634,21 +645,21 @@ def to_intel_hex(image: Image) -> str:
         checksum = (-sum(body)) & 0xFF
         out.append(":" + "".join(f"{b:02X}" for b in body) + f"{checksum:02X}")
 
-    # Program words, big-endian, at byte address word*2.
-    items = sorted(image.program.items())
-    for start in range(0, len(items), 8):
-        chunk = items[start : start + 8]
-        addr = chunk[0][0] * 2
+    # A record encodes only its starting address. Restart at every .org gap
+    # so sparse words and bytes retain their actual load addresses.
+    for section, base, width in ((image.program, 0, 2), (image.data, 0x8000, 1)):
         data: list[int] = []
-        for _, word in chunk:
-            data.extend([(word >> 8) & 0xFF, word & 0xFF])
-        record(addr, data)
-    # Data bytes at 0x8000.
-    items = sorted(image.data.items())
-    for start in range(0, len(items), 16):
-        chunk = items[start : start + 16]
-        addr = 0x8000 + chunk[0][0]
-        record(addr, [v for _, v in chunk])
+        start = base
+        for index, value in sorted(section.items()):
+            address = base + index * width
+            if data and (address != start + len(data) or len(data) == 16):
+                record(start, data)
+                data = []
+            if not data:
+                start = address
+            data.extend(value.to_bytes(width, "big"))
+        if data:
+            record(start, data)
     out.append(":00000001FF")
     return "\n".join(out) + "\n"
 

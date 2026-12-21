@@ -1,4 +1,4 @@
-# Proteus-1 Instruction Set Architecture (v1.1)
+# Proteus-1 Instruction Set Architecture (v1.2)
 
 Status: **normative for RTL, assembler, and ISS.** If this document and the RTL
 disagree, that is a bug; fix one of them in the same commit.
@@ -394,9 +394,63 @@ for the fact that the match sample is not itself recorded.
 unwritten qualifier matches every pin vector on the first enabled clock; write
 at least the mask before arming a trigger.
 
-### 3.17 Reserved opcodes
+### 3.17 EVENT (opcode 16)
 
-`opcode = 16..31` are reserved. They execute as `NOP` and must not be used.
+All eight instructions take one clock and preserve Z, C and N. The event
+table is the existing 32-entry capture FIFO. Only one engine may write
+or traverse it at a time. The scheduler never modifies a stored sample.
+
+| Sub | Instruction | Effect |
+|---:|---|---|
+| 0 | `EV_PUSH imm` | Append timestamp X:Y (X high) and sample A:imm (A high) when capture is off and space is available. |
+| 1 | `EV_PLAY imm` | Start at the oldest entry. Bit 0 selects UI/imm (0) or UIO/A (1). Other bits are ignored. |
+| 2 | `EV_STOP` | Abort playback, release UO to the CPU and clear injected/rejected flags. Keep the table and configuration. |
+| 3 | `EV_MASK imm` | Select UO bits driven during playback and after completion. Reset mask is FF. |
+| 4 | `EV_FAULT imm` | Set XOR mask at zero-based entry X[4:0]. Zero disables injection. Configuration persists across plays. |
+| 5 | `EV_STAT` | Read status into A. Bits 7:5 are zero. |
+| 6 | `TRIG_MODE imm` | Set the pattern qualifier rule for triggered capture. Configure before arming. |
+| 7 | `PIN_LIMIT imm` | Set the additional pin-wait sample budget. Zero restores indefinite waiting. Clear timeout. |
+
+**Status.** Bit 0 indicates playback in progress, bit 1 indicates overlay
+ownership, bit 2 records the last pin wait timeout, bit 3 indicates a
+nonzero XOR applied to the selected sample this play, and bit 4 latches
+a rejected command. A mask of zero can hide an active overlay. The CPU
+continues writing its UO register underneath the mask. The loader takes
+priority over all UO bits and pauses the scheduler with the CPU.
+
+**Time origin.** EV_PLAY emits entry zero on its own edge and sets the
+next cursor value to that timestamp plus one. Each enabled clock compares
+the cursor to the next timestamp, emits on equality and increments the
+cursor modulo 65,536. The first timestamp sets the origin, not a delay.
+Equal successive timestamps are separated by one full wrap. WAIT, HALT
+and TMR_CLR do not interrupt playback. The last value remains driven until
+EV_STOP, CAP_CLR, another successful play or core reset. A single-entry
+play acquires ownership and completes on the same edge.
+
+**Conflicts.** Disable capture before EV_PUSH or EV_PLAY. A full append,
+empty play, either operation during capture or playback, and CAP_POP or
+CAP_EN during playback set rejected and leave the table intact. A blocked
+pop returns a zero record. CAP_CLR aborts playback, releases the overlay,
+clears injected and rejected, and empties the table. EV_STOP leaves the
+capture enable unchanged. A simultaneous scheduled edge uses the previous
+fault settings. A stop or clear takes priority over that edge.
+
+**Trigger rules.** With CAP_EN bit 2 set, mode 0 fires on the first masked
+match, mode 1 on entry into the matching pattern, mode 2 on exit from it,
+and modes 3 through 255 after that many consecutive matches. The arm or
+clear cycle seeds the previous match and resets the streak. The firing
+sample seeds change detection and is excluded from the recording.
+
+**Timeout.** A level that already matches retires in one clock. Otherwise
+PIN_LIMIT N permits N further samples after the initial level check or
+edge reference. A match on sample N wins. On expiry the PC advances and
+EV_STAT bit 2 sets. A new pin wait, PIN_LIMIT or reset clears it. Ordinary
+WAIT and HALT are unaffected. All new controls except the output mask
+reset to zero, so older programs retain their original behavior.
+
+### 3.18 Reserved opcodes
+
+`opcode = 17..31` are reserved. They execute as `NOP` and must not be used.
 The assembler emits an error for them.
 
 ## 4. Flags
@@ -410,14 +464,15 @@ The assembler emits an error for them.
 
 ## 5. Cycle-accurate timing
 
-The core advances on every rising `clk` where `run=1`, `CFG_CS_N=1`, and
-`HALT=0`. One instruction per clock unless it is a waiting instruction.
+The core executes on rising `clk` edges while `run=1`, the synchronized
+loader chip select is inactive and `HALT=0`. The scheduler continues during
+waits and HALT whenever the loader leaves the running core enabled.
 
 | Instruction | Cycles |
 |---|---|
 | all ordinary instructions | 1 |
 | `WAIT n` | `n` (n=1..255; n=0 → 256) |
-| `WAIT_PIN*`, `WAIT_EDGE` | ≥1, until condition |
+| `WAIT_PIN*`, `WAIT_EDGE` | ≥1, until match or configured timeout |
 | `HALT` | 1, then no further execution |
 
 Pin writes take effect at the clock edge that retires the instruction. Software
@@ -428,7 +483,11 @@ delays.
 ## 6. Reset
 
 `rst_n` low resets the entire chip, including the loader. The loader's `run`
-bit is also cleared. The core is held in reset while `run=0`, so writing
+bit is also cleared. Chip reset zeroes program and data RAM. Leave CS high
+for at least two clocks after releasing reset so the loader is ready. A
+software stop preserves both RAMs. The reference host fills unused words with
+`NOP` (`0x3800`). A zero word executes `ADD A, 0` and can change flags.
+The core is held in reset while `run=0`, so writing
 `run=0` is the software reset. On `run=1`, the core starts at `PC=0` with
 `A=X=Y=0`, flags clear, outputs 0, `cap_en=0`, and the qualifier mask/value
 clear with the trigger disarmed.
@@ -463,8 +522,9 @@ bit 31..24   bit 23..16   bit 15..0
 
 Readback is pipelined. Command `0x04` loads the 16-bit holding register; the
 **next** frame shifts it out on `CFG_MISO`, MSB first, during its first 16 SCK
-rising edges. The host samples MISO on the rising edge (SPI mode 0). Keep
-`CFG_CS_N` low across the two frames, or at least do not reset the chip.
+rising edges. The host samples MISO on the rising edge (SPI mode 0). The two
+frames may share a single CS assertion or use separate assertions. Allow at
+least two system clocks on each side of the frame when changing CS.
 
 The loader carries an 8-bit address on the wire. For a program word all eight
 bits reach the 256-word memory; for a data byte `address[6:0]` selects one of the
@@ -507,7 +567,7 @@ command-line flags.
 
 ## 9. Version
 
-ISA v1.1, 2026-12-07. Program memory is 256 x 16, data memory is 128 x 8, the
+ISA v1.2, 2026-12-21, adds EVENT. Program memory is 256 x 16, data memory is 128 x 8, the
 return stack is 16 entries, and the PC is 8 bits. An ISA change is one atomic
 commit that updates this document, the RTL, the assembler, the ISS, and the
 tests together.

@@ -1,6 +1,15 @@
 name: test
 on: [push, workflow_dispatch]
 jobs:
+  ecp5-rtl:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify the ECP5 memory implementation
+        run: |
+          docker build -t proteus-test:local -f test/Dockerfile test
+          docker run --rm --network none -e PROTEUS_ECP5=yes -v "${{ github.workspace }}:/work" proteus-test:local
+
   formal:
     runs-on: ubuntu-24.04
     steps:
@@ -38,6 +47,11 @@ jobs:
       - name: Install Python packages
         shell: bash
         run: pip install -r test/requirements.txt
+
+      - name: Check toolchain and assemble all firmware
+        run: |
+          python -m pytest -q tools
+          bash scripts/build_programs.sh
 
       - name: Run tests
         run: |

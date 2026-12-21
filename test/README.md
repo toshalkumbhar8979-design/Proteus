@@ -1,23 +1,29 @@
 # Proteus-1 RTL tests
 
 The suite uses cocotb 2.x with Icarus Verilog. It drives the chip through its
-real SPI loader and checks the pins. Three white-box tests (`test_timer_cosim`,
+real SPI loader and checks the pins. Four white-box tests (`test_event_cosim`, `test_timer_cosim`,
 `test_opcode_sweep`, and `test_random_cosim`) also compare architectural
 registers against the Python ISS; they are RTL-only because the hardened
 netlist is flattened.
 
 ## Run
 
+Run the [Docker test image](../README.md#run-the-tests-in-docker) for ASIC RTL.
+Add `-e PROTEUS_ECP5=yes` before the image name to exercise the FPGA memory
+implementation with the same tests. CI runs the two configurations independently.
+The gate-level target always reads the ASIC netlist.
+
+With a local simulator installed, run the following from `test/`.
+
 ```sh
 python3 -m pip install -r requirements.txt
 make -B
 ```
 
-Expected result: `TESTS=33 PASS=33 FAIL=0 SKIP=0`. Under `GATES=yes` the three
+Expected result: `TESTS=40 PASS=40 FAIL=0 SKIP=0`. Under `GATES=yes` the four
 white-box tests are skipped; the gate-level counts quoted elsewhere come from the
 last hardened netlist (`TESTS=26 PASS=23 FAIL=0 SKIP=3`), which predates the
-16-bit capture timestamp, the differential USB image and the seven new pin-level
-tests, so the next run will exercise 30.
+current implementation. There are 36 pin-level cases in the current suite.
 
 ## What is covered
 
@@ -25,10 +31,12 @@ tests, so the next run will exercise 30.
 |---|---|
 | `test_reset` | outputs driven low, no floating pins |
 | `test_loader_readback` | program write and pipelined readback |
+| `test_loader_max_rate_and_reset` | back-to-back reads at clk/4, memory retention and reset |
+| `test_capture_replay` | export a trace, compile and reload it, verify all relative edge times |
 | `test_selftest_basic` | ALU, flags, memory, bit ops, timer signature |
 | `test_program_high_half` | `JMP`/`CALL`/`RET` at `0xF0`–`0xFD`, including loader address bit 7 |
 | `test_data_high_byte` | data byte 127 through the loader and a direct `LD` |
-| `test_stack_depth_16` | nine nested calls return correctly |
+| `test_stack_depth_16` | nine nested calls preserve the sum, then all 16 return addresses unwind in order |
 | `test_capture_trigger` | masked pattern arms capture; pre-trigger edges are not recorded |
 | `test_wait_timing` | exact `WAIT` cycle deltas |
 | `test_uart_tx` / `test_uart_rx` | 8N1 at 417 cycles/bit, both directions |
@@ -44,18 +52,23 @@ tests, so the next run will exercise 30.
 | `test_usb_data_packet` | firmware emits SYNC, PID, payload and CRC-16/USB; the decoded bytes and the level stream are compared against independent references |
 | `test_pin_wait` | level waits on `ui_in` |
 | `test_timer_cosim` | timer clear, atomic latch, wrap past 255 cycles |
-| `test_opcode_sweep` | all 128 opcode/subop encodings against the ISS |
+| `test_event_cosim` | scheduler, fault and timeout state against the ISS |
+| `test_autonomous_replay` | edge timing without host reload |
+| `test_scheduled_fault` | output ownership, fault index and timestamp wrap |
+| `test_trigger_timeout` | qualify a stable match and time out a silent peer |
+| `test_replay_conflict_and_release` | shared table arbitration and both byte lanes |
+| `test_opcode_sweep` | all 136 opcode/subop encodings against the ISS |
 | `test_random_cosim` | 1,000-clock RTL/ISS lock-step |
 
 ## Gate level
 
 `make -B GATES=yes` expects `gate_level_netlist.v` in this directory, produced
 by the Tiny Tapeout GDS action. `GATES=yes` is exported to cocotb, which skips
-the three tests that read core registers; the remaining 30 tests exercise the
+the four tests that read core registers; the remaining 36 tests exercise the
 chip only through its pins (23 on the last hardened netlist, which predates the
-seven new pin-level tests).
+nine new pin-level tests).
 
-These pass on both the synthesis netlist and the post-place-and-route netlist in
+The earlier 23 passed on both the synthesis netlist and the post-place-and-route netlist in
 the `gl_test` job, which uses Icarus 13. A local run with Icarus 12 reports X on
 every output: the PDK flop models drive their delayed clock only from
 `$setuphold`, which Icarus 12 does not implement. That is a simulator limitation,

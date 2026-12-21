@@ -66,6 +66,13 @@ module proteus_capture #(
     input  wire              qual_we,     // QUAL_MASK / QUAL_VAL write
     input  wire [1:0]        qual_sel,    // {value, high}: byte of the qualifier
     input  wire [7:0]        qual_data,
+    input  wire              event_we,
+    input  wire [2:0]        event_cmd,
+    input  wire [7:0]        event_imm,
+    input  wire [15:0]       event_time,
+    output wire [7:0]        drive_mask,
+    output reg  [7:0]        drive_value,
+    output wire [3:0]        event_status,
     output wire [31:0]       head_data,
     output wire [7:0]        status,
     output wire [1:0]        qual_stat    // {fired, armed}
@@ -89,6 +96,9 @@ module proteus_capture #(
   reg [15:0] qual_val;
   reg        trig_en;
   reg        fired;
+  reg [7:0] trig_mode;
+  reg [7:0] streak;
+  reg prev_match;
 
   wire full  = (count == DEPTH_COUNT);
   wire empty = (count == 0);
@@ -96,28 +106,104 @@ module proteus_capture #(
   wire        match  = ((pins & qual_mask) == (qual_val & qual_mask));
   wire        armed  = cap_en && trig_en && !fired;
   wire        triggered = !trig_en || fired;
+  // A run of matching samples must be uninterrupted. The arm edge seeds
+  // the previous level, so an already high qualifier cannot fake an edge.
+  wire fire = (trig_mode == 0) ? match :
+              (trig_mode == 1) ? (match && !prev_match) :
+              (trig_mode == 2) ? (!match && prev_match) :
+              (match && (streak + 8'd1 == trig_mode));
+
+  // Replay borrows the FIFO read port, preserving the original recording.
+  // Comparing a local time cursor instead of subtracting successive times
+  // allows adjacent events and handles 16-bit timestamp rollover.
+  reg playing, owning, source_hi, injected, rejected;
+  reg [CAP_AW-1:0] play_ptr, event_index, fault_index;
+  reg [15:0] cursor;
+  reg [7:0] mask, fault_mask;
+  wire append_req = event_we && event_cmd == 0;
+  wire start_req  = event_we && event_cmd == 1;
+  wire stop_req   = event_we && event_cmd == 2;
+  wire append = append_req && !playing && !cap_en && !full;
+  wire launch = start_req && !playing && !cap_en && !empty;
+  wire [31:0] entry = mem[playing ? play_ptr : rd_ptr];
+  wire due = playing && cursor == entry[31:16];
+  wire [CAP_AW-1:0] index_now = launch ? {CAP_AW{1'b0}} : event_index;
+  wire [7:0] sample = (launch ? event_imm[0] : source_hi) ? entry[15:8] : entry[7:0];
+  wire corrupt = index_now == fault_index && fault_mask != 0;
+  assign drive_mask = owning ? mask : 8'b0;
+  assign event_status = {rejected, injected, owning, playing};
+
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      playing <= 0;
+      owning <= 0;
+      source_hi <= 0;
+      injected <= 0;
+      rejected <= 0;
+      play_ptr <= 0;
+      event_index <= 0;
+      cursor <= 0;
+      drive_value <= 0;
+      mask <= 8'hFF;
+      fault_mask <= 0;
+      fault_index <= 0;
+      trig_mode <= 0;
+    end else if (en) begin
+      if (event_we && event_cmd == 3) mask <= event_imm;
+      if (event_we && event_cmd == 4) begin
+        fault_index <= event_time[8 +: CAP_AW];
+        fault_mask <= event_imm;
+      end
+      if (event_we && event_cmd == 6) trig_mode <= event_imm;
+      if (clear || stop_req) begin
+        playing <= 0;
+        owning <= 0;
+        injected <= 0;
+        rejected <= 0;
+      end else begin
+        if ((start_req && !launch) || (append_req && !append) ||
+            (playing && (pop || set_en))) rejected <= 1;
+        if (playing) cursor <= cursor + 16'd1;
+        if (launch || due) begin
+          if (launch) begin
+            cursor <= entry[31:16] + 16'd1;
+            source_hi <= event_imm[0];
+          end
+          play_ptr <= (launch ? rd_ptr : play_ptr) + 1'b1;
+          event_index <= index_now + 1'b1;
+          playing <= ({1'b0, index_now} + 1'b1 < count);
+          // Retain the last sample until explicit release, even at HALT.
+          owning <= 1;
+          drive_value <= sample ^ (corrupt ? fault_mask : 8'b0);
+          injected <= corrupt || (!launch && injected);
+        end
+      end
+    end
+  end
 
   // When CAP_EN turns capture on, seed the edge detector with the current pins
   // so the first sample does not look like an event. The same edge must not
   // also push. The write also decides whether a trigger is armed: with imm[2]=1
   // the engine waits for a match; with imm[2]=0 it starts recording at once.
-  wire starting = set_en && en_val;
+  wire starting = set_en && en_val && !playing;
   wire pushing  = en && cap_en && triggered && !starting && (pins != last_pins);
 
   // A push is kept in FIFO mode only while there is room. In roll mode it is
   // always kept, and when the buffer is full the write lands on the oldest entry.
-  wire push = pushing && (!full || cap_mode);
+  wire push = append || (pushing && (!full || cap_mode));
   wire drop = push && full;
-  wire popping = pop && !empty;
+  wire popping = pop && !empty && !playing;
 
   wire [5:0] count6 = count;
 
-  assign head_data = empty ? 32'b0 : mem[rd_ptr];
+  assign head_data = (empty || playing) ? 32'b0 : entry;
   assign status    = {full, empty, count6};
   assign qual_stat = {fired, armed};
 
   integer i;
-  always @(posedge clk) begin
+  // Asynchronous reset uses the flop reset pin directly, so the 1,024 memory
+  // bits do not need a reset multiplexer and a tie-high cell each.
+  always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       wr_ptr   <= {CAP_AW{1'b0}};
       rd_ptr   <= {CAP_AW{1'b0}};
@@ -129,12 +215,14 @@ module proteus_capture #(
       qual_val  <= 16'b0;
       trig_en   <= 1'b0;
       fired     <= 1'b1;
+      prev_match <= 0;
+      streak <= 0;
       for (i = 0; i < DEPTH; i = i + 1) begin
         mem[i] <= 32'b0;
       end
     end else begin
       // Capture enable, mode and trigger selection.
-      if (set_en) begin
+      if (set_en && !playing) begin
         cap_en   <= en_val;
         cap_mode <= roll_val;
         trig_en  <= trig_val;
@@ -151,6 +239,10 @@ module proteus_capture #(
         endcase
       end
 
+      if (clear || starting || armed) begin
+        prev_match <= match;
+        streak <= (armed && !clear && !starting && match) ? streak + 8'd1 : 8'b0;
+      end
       if (clear) begin
         wr_ptr <= {CAP_AW{1'b0}};
         rd_ptr <= {CAP_AW{1'b0}};
@@ -166,7 +258,7 @@ module proteus_capture #(
           // being written, not the register that is one edge old.
           last_pins <= pins;
           fired     <= ~trig_val;
-        end else if (armed && match) begin
+        end else if (armed && fire) begin
           // Trigger sample: start recording from here, but do not push the
           // match itself. The next pin change is the first captured edge.
           fired     <= 1'b1;
@@ -178,7 +270,7 @@ module proteus_capture #(
         end
 
         if (push) begin
-          mem[wr_ptr] <= {timestamp, pins};
+          mem[wr_ptr] <= append ? {event_time, qual_data, event_imm} : {timestamp, pins};
           wr_ptr <= wr_ptr + 1'b1;
         end
 

@@ -28,12 +28,14 @@ from proteus_isa import (
     OP_LOAD,
     OP_MISC,
     OP_QUAL,
+    OP_EVENT,
     OP_RX,
     OP_SER,
     OP_SHIFT,
     OP_TIME,
     OP_TIMER,
     SIGNATURE,
+    encode,
 )
 
 MASK8 = 0xFF
@@ -66,7 +68,8 @@ class CaptureEntry:
 
 class ProteusISS:
     def __init__(self, program: dict[int, int] | None = None, data: dict[int, int] | None = None):
-        self.prog = [0] * 256
+        # Match load_image's fill for gaps in a sparse assembler image.
+        self.prog = [encode(OP_MISC, 0)] * 256
         self.data = [0] * 128
         if program:
             for addr, word in program.items():
@@ -129,6 +132,12 @@ class ProteusISS:
         self.rx_err = 0
         self.ui = 0
         self.uio_in = 0
+        self.pin_limit = self.timed_out = 0
+        self.trig_mode = self.streak = self.prev_match = 0
+        self.playing = self.owning = self.injected = self.rejected = False
+        self.event_index = self.play_ptr = self.cursor = self.source_hi = 0
+        self.drive_value = self.fault_mask = self.fault_index = 0
+        self.mask = MASK8
         self.cycles = 0
 
     # ------------------------------------------------------------------ helpers
@@ -141,6 +150,16 @@ class ProteusISS:
         full = 1 if self.cap_count >= self.cap_depth else 0
         empty = 1 if self.cap_count == 0 else 0
         return (full << 7) | (empty << 6) | (self.cap_count & 0x3F)
+
+    @property
+    def visible_uo(self) -> int:
+        mask = self.mask if self.owning else 0
+        return (self.uo & ~mask) | (self.drive_value & mask)
+
+    @property
+    def event_bits(self) -> int:
+        return (int(self.playing) | (self.owning << 1) |
+                (self.injected << 2) | (self.rejected << 3))
 
     def head(self) -> int:
         if self.cap_count == 0:
@@ -170,6 +189,7 @@ class ProteusISS:
 
         pins = self.pins
         old_timer = self.timer & MASK16
+        old_fault_index, old_fault_mask = self.fault_index, self.fault_mask
         instr = self.prog[self.pc & PC_MASK]
         op = (instr >> 11) & 0x1F
         sub = (instr >> 8) & 0x7
@@ -182,7 +202,15 @@ class ProteusISS:
         cap_clear = cap_insn and sub == 6
         cap_en_val = imm & 1
 
-        head_before = self.head()
+        cmd = sub if cpu_active and op == OP_EVENT else None
+        busy = self.playing
+        append = cmd == 0 and not busy and not self.cap_en and self.cap_count < self.cap_depth
+        launch = cmd == 1 and not busy and not self.cap_en and self.cap_count > 0
+        match = (pins & self.cap_qual_mask) == (self.cap_qual_val & self.cap_qual_mask)
+        armed = self.cap_en and self.cap_trig_en and not self.cap_fired
+        mode = self.trig_mode
+        can_record = self.cap_en and not armed
+        head_before = 0 if busy else self.head()
         status_before = self.cap_status
 
         data_write: tuple[int, int] | None = None
@@ -224,6 +252,12 @@ class ProteusISS:
             else:
                 self.wait_active = False
                 self.pc = (self.pc + 1) & PC_MASK
+            if self.wait_kind and self.wait_active and self.pin_limit:
+                self.wait_cnt -= 1
+                if not self.wait_cnt:
+                    self.timed_out = 1
+                    self.wait_active = False
+                    self.pc = (self.pc + 1) & PC_MASK
         else:
             self.pc = (self.pc + 1) & PC_MASK
 
@@ -361,6 +395,9 @@ class ProteusISS:
                         self.pc = imm & PC_MASK
 
             elif op == OP_TIME:
+                if 1 <= sub <= 6:
+                    self.timed_out = 0
+                    self.wait_cnt = self.pin_limit
                 if sub == 0:
                     n = 256 if imm == 0 else imm
                     if n != 1:
@@ -582,6 +619,20 @@ class ProteusISS:
                     self.z = 0 if self.rx_err else 1
                     self.n = 0
 
+            elif op == OP_EVENT:
+                if sub == 3:
+                    self.mask = imm
+                elif sub == 4:
+                    self.fault_index = self.x & 31
+                    self.fault_mask = imm
+                elif sub == 5:
+                    self.a = (self.event_bits & 3) | (self.timed_out << 2) | ((self.event_bits & 12) << 1)
+                elif sub == 6:
+                    self.trig_mode = imm
+                elif sub == 7:
+                    self.pin_limit = imm
+                    self.timed_out = 0
+
             elif op == OP_QUAL:
                 if sub in (0, 1):
                     byte = self.a & 0xFF
@@ -605,9 +656,46 @@ class ProteusISS:
             addr, value = data_write
             self.data[addr] = value & MASK8
 
-        # ---- capture FIFO update (same edge as the CPU) ----
+        # Scheduler also runs on halted and waiting clocks. Read the old
+        # table and configuration before committing any concurrent writes.
+        if cap_clear or cmd == 2:
+            self.playing = self.owning = self.injected = self.rejected = False
+        else:
+            if (cmd == 0 and not append) or (cmd == 1 and not launch) or (busy and (cap_pop or cap_set_en)):
+                self.rejected = True
+            if busy or launch:
+                ptr = self.cap_rd_ptr if launch else self.play_ptr
+                entry = self.cap_mem[ptr]
+                if launch:
+                    self.source_hi = imm & 1
+                    self.event_index = 0
+                    self.cursor = entry.timestamp
+                    self.injected = False
+                if self.cursor == entry.timestamp:
+                    value = (entry.pins >> (8 * self.source_hi)) & MASK8
+                    if self.event_index == old_fault_index and old_fault_mask:
+                        self.injected = True
+                        value ^= old_fault_mask
+                    self.drive_value = value
+                    self.owning = True
+                    self.playing = self.event_index + 1 < self.cap_count
+                    self.play_ptr = (ptr + 1) % self.cap_depth
+                    self.event_index = (self.event_index + 1) % self.cap_depth
+                self.cursor = (self.cursor + 1) & MASK16
+
+        # Capture reads pre-edge controls, including on the disable clock.
+        if busy:
+            cap_pop = cap_set_en = False
         trig_val = (imm >> 2) & 1
         starting = bool(cap_set_en) and bool(cap_en_val)
+        roll = self.cap_mode
+        fire = (match if mode == 0 else
+                match and not self.prev_match if mode == 1 else
+                self.prev_match and not match if mode == 2 else
+                match and self.streak + 1 == mode)
+        if cap_clear or starting or armed:
+            self.prev_match = int(match)
+            self.streak = (self.streak + 1) & MASK8 if armed and match and not (cap_clear or starting) else 0
         if cap_clear:
             self.cap_wr = 0
             self.cap_rd_ptr = 0
@@ -621,21 +709,11 @@ class ProteusISS:
                 self.cap_mode = 1 if (imm >> 1) & 1 else 0
                 self.cap_trig_en = trig_val
 
-            pushing = (
-                self.cap_en
-                and not starting
-                and (not self.cap_trig_en or self.cap_fired)
-                and (pins != self.cap_last_pins)
-            )
+            pushing = can_record and not starting and pins != self.cap_last_pins
             if starting:
                 self.cap_fired = 0 if trig_val else 1
                 self.cap_last_pins = pins
-            elif (
-                self.cap_en
-                and self.cap_trig_en
-                and not self.cap_fired
-                and (pins & self.cap_qual_mask) == (self.cap_qual_val & self.cap_qual_mask)
-            ):
+            elif armed and fire:
                 self.cap_fired = 1
                 self.cap_last_pins = pins
             elif pushing:
@@ -644,11 +722,12 @@ class ProteusISS:
             full = self.cap_count >= self.cap_depth
             # FIFO mode drops a new event when full; roll mode overwrites the
             # oldest entry so the last cap_depth events survive.
-            push_ok = pushing and (not full or bool(self.cap_mode))
+            push_ok = append or (pushing and (not full or bool(roll)))
             drop = push_ok and full
             pop_ok = cap_pop and self.cap_count > 0
             if push_ok:
-                self.cap_mem[self.cap_wr] = CaptureEntry(old_timer & 0xFFFF, pins)
+                self.cap_mem[self.cap_wr] = (CaptureEntry((self.x << 8) | self.y, (self.a << 8) | imm)
+                                             if append else CaptureEntry(old_timer, pins))
                 self.cap_wr = (self.cap_wr + 1) % self.cap_depth
             if pop_ok or drop:
                 self.cap_rd_ptr = (self.cap_rd_ptr + 1) % self.cap_depth
@@ -681,7 +760,9 @@ class ProteusISS:
             "c": self.c,
             "n": self.n,
             "sp": self.sp,
-            "uo": self.uo,
+            "uo": self.visible_uo,
+            "event_status": self.event_bits,
+            "timed_out": self.timed_out,
             "uio": self.uio,
             "uio_oe": self.uio_oe,
             "uio_od": self.uio_od,
@@ -715,9 +796,9 @@ def main() -> int:
             from proteus_isa import disassemble
 
             print(f"{iss.cycles:04d} pc={iss.pc:02X} A={iss.a:02X} X={iss.x:02X} Y={iss.y:02X} "
-                  f"uo={iss.uo:02X} uio={iss.uio:02X} :: {disassemble(iss.prog[iss.pc], iss.pc).text}")
+                  f"uo={iss.visible_uo:02X} uio={iss.uio:02X} :: {disassemble(iss.prog[iss.pc], iss.pc).text}")
         iss.step(args.ui, args.uio)
-        if iss.halt:
+        if iss.halt and not iss.playing:
             break
     print(iss.snapshot())
     return 0

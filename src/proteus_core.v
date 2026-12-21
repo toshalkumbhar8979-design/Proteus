@@ -44,7 +44,7 @@ module proteus_core #(
 );
 
   // ---------------------------------------------------------------------------
-  // Opcode map (ISA v1.0)
+  // Opcode map (ISA v1.2)
   // ---------------------------------------------------------------------------
   localparam [4:0] OP_ALU    = 5'd0;
   localparam [4:0] OP_SHIFT  = 5'd1;
@@ -62,6 +62,7 @@ module proteus_core #(
   localparam [4:0] OP_SER    = 5'd13;
   localparam [4:0] OP_RX     = 5'd14;
   localparam [4:0] OP_QUAL   = 5'd15;
+  localparam [4:0] OP_EVENT  = 5'd16;
 
   // ---------------------------------------------------------------------------
   // Architectural state
@@ -92,6 +93,8 @@ module proteus_core #(
   reg [15:0]         wait_ref;
 
   reg [31:0]         cap_rd;
+  reg [7:0]          pin_limit;
+  reg                timed_out;
 
   // Protocol helpers. crc16 is one byte step away from a USB data-packet CRC;
   // the serialiser holds the byte being line-coded, how much of it is left, how
@@ -133,12 +136,12 @@ module proteus_core #(
   // steps are unrolled combinationally. The published check value for the ASCII
   // string "123456789" is 0xB4C8, and the test asserts it.
   function [15:0] crc16_byte;
-    input [15:0] c;
+    input [15:0] crc_in;
     input [7:0]  d;
     integer      k;
     reg   [15:0] v;
     begin
-      v = c ^ {8'h00, d};
+      v = crc_in ^ {8'h00, d};
       for (k = 0; k < 8; k = k + 1) begin
         v = v[0] ? ((v >> 1) ^ 16'hA001) : (v >> 1);
       end
@@ -150,12 +153,12 @@ module proteus_core #(
   // A USB token field is 11 bits, not a whole byte, so this steps one bit at a
   // time and the immediate carries the bit.
   function [4:0] crc5_bit;
-    input [4:0] c;
+    input [4:0] crc_in;
     input       b;
     reg   [4:0] v;
     begin
-      v = c >> 1;
-      if (c[0] ^ b) v = v ^ 5'h14;
+      v = crc_in >> 1;
+      if (crc_in[0] ^ b) v = v ^ 5'h14;
       crc5_bit = v;
     end
   endfunction
@@ -252,6 +255,14 @@ module proteus_core #(
   wire [31:0] cap_head;
   wire [7:0]  cap_status;
   wire [1:0]  qual_stat;
+  wire [7:0]  drive_mask, drive_value;
+  wire [3:0]  event_status;
+  wire [7:0]  wait_port = (wait_kind == 3 || wait_kind == 4 || wait_kind == 6)
+                           ? uio_in : ui_in;
+  wire [7:0]  reference_level = wait_kind == 6 ? wait_ref[15:8] : wait_ref[7:0];
+  wire pin_ready = wait_kind >= 5 ? |((wait_port ^ reference_level) & wait_mask) :
+                   ((wait_port & wait_mask) == ((wait_kind == 2 || wait_kind == 4)
+                                                 ? wait_mask : 8'b0));
 
   // ---------------------------------------------------------------------------
   // Protocol helper datapath. The serialiser is NRZI with USB bit stuffing: a
@@ -289,6 +300,13 @@ module proteus_core #(
       .qual_we   (qual_we),
       .qual_sel  (qual_sel),
       .qual_data (a),
+      .event_we  (cpu_active && op == OP_EVENT),
+      .event_cmd (sub),
+      .event_imm (imm),
+      .event_time({x,y}),
+      .drive_mask(drive_mask),
+      .drive_value(drive_value),
+      .event_status(event_status),
       .head_data (cap_head),
       .status    (cap_status),
       .qual_stat (qual_stat)
@@ -297,7 +315,8 @@ module proteus_core #(
   // ---------------------------------------------------------------------------
   // Outputs
   // ---------------------------------------------------------------------------
-  assign uo_out   = uo_r;
+  // CPU writes continue behind the overlay and appear on release.
+  assign uo_out   = (uo_r & ~drive_mask) | (drive_value & drive_mask);
   assign uio_out  = uio_r;
   assign uio_oe   = uio_oe_r;
   assign uio_od   = uio_od_r;
@@ -308,7 +327,11 @@ module proteus_core #(
   // ---------------------------------------------------------------------------
   integer i;
 
-  always @(posedge clk) begin
+  // Asynchronous reset drives the flop reset pin directly. The old synchronous
+  // reset synthesized a reset multiplexer and a tie-high cell on every flop;
+  // the reset pin removes both without changing the architectural state that
+  // reset defines.
+  always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       a          <= 8'b0;
       x          <= 8'b0;
@@ -330,6 +353,8 @@ module proteus_core #(
       wait_kind  <= 3'b0;
       wait_mask  <= 8'b0;
       wait_ref   <= 16'b0;
+      pin_limit  <= 8'b0;
+      timed_out  <= 1'b0;
       cap_rd     <= 32'b0;
       crc16      <= 16'hFFFF;
       crc5       <= 5'h1F;
@@ -357,56 +382,17 @@ module proteus_core #(
           // -----------------------------------------------------------------
           // Multi-cycle wait state
           // -----------------------------------------------------------------
-          case (wait_kind)
-            3'd0: begin
-              if (wait_cnt == 9'd1) begin
-                wait_active <= 1'b0;
-                pc          <= pc + 1'b1;
-              end else begin
-                wait_cnt <= wait_cnt - 9'd1;
-              end
-            end
-            3'd1: begin  // UI level 0
-              if ((ui_in & wait_mask) == 8'b0) begin
-                wait_active <= 1'b0;
-                pc          <= pc + 1'b1;
-              end
-            end
-            3'd2: begin  // UI level 1
-              if ((ui_in & wait_mask) == wait_mask) begin
-                wait_active <= 1'b0;
-                pc          <= pc + 1'b1;
-              end
-            end
-            3'd3: begin  // UIO level 0
-              if ((uio_in & wait_mask) == 8'b0) begin
-                wait_active <= 1'b0;
-                pc          <= pc + 1'b1;
-              end
-            end
-            3'd4: begin  // UIO level 1
-              if ((uio_in & wait_mask) == wait_mask) begin
-                wait_active <= 1'b0;
-                pc          <= pc + 1'b1;
-              end
-            end
-            3'd5: begin  // edge on UI
-              if (((pins ^ wait_ref) & {8'h00, wait_mask}) != 16'b0) begin
-                wait_active <= 1'b0;
-                pc          <= pc + 1'b1;
-              end
-            end
-            3'd6: begin  // edge on UIO
-              if (((pins ^ wait_ref) & {wait_mask, 8'h00}) != 16'b0) begin
-                wait_active <= 1'b0;
-                pc          <= pc + 1'b1;
-              end
-            end
-            default: begin
-              wait_active <= 1'b0;
-              pc          <= pc + 1'b1;
-            end
-          endcase
+          if (wait_kind == 0) begin
+            if (wait_cnt == 1) begin
+              wait_active <= 0;
+              pc <= pc + 1'b1;
+            end else wait_cnt <= wait_cnt - 9'd1;
+          end else if (pin_ready || (pin_limit != 0 && wait_cnt == 1)) begin
+            // The final sample still counts. A simultaneous edge wins.
+            timed_out <= !pin_ready;
+            wait_active <= 0;
+            pc <= pc + 1'b1;
+          end else if (pin_limit != 0) wait_cnt <= wait_cnt - 9'd1;
         end else begin
           // -----------------------------------------------------------------
           // Normal single-cycle instruction
@@ -505,6 +491,10 @@ module proteus_core #(
 
             // ---------------------------------------------------------------
             OP_TIME: begin
+              if (sub != 0 && sub != 7) begin
+                timed_out <= 0;
+                wait_cnt <= {1'b0, pin_limit};
+              end
               case (sub)
                 3'd0: begin // WAIT imm (0 = 256)
                   if (wait_n != 9'd1) begin
@@ -631,6 +621,14 @@ module proteus_core #(
             end
 
             // ---------------------------------------------------------------
+            OP_EVENT: begin
+              if (sub == 5) a <= {3'b0, event_status[3:2], timed_out, event_status[1:0]};
+              if (sub == 7) begin
+                pin_limit <= imm;
+                timed_out <= 0;
+              end
+            end
+
             OP_QUAL: begin
               case (sub)
                 3'd0: ; // QUAL_MASK, combinational

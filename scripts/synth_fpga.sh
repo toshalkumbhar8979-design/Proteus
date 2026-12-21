@@ -36,7 +36,7 @@ SOURCES=" \
 
 echo "== synthesis (yosys, synth_ecp5) =="
 yosys -q -p "
-  read_verilog -Isrc$SOURCES
+  read_verilog -DPROTEUS_ECP5 -Isrc$SOURCES
   synth_ecp5 -top tt_um_proteus -json build/fpga/tt_um_proteus.json
   stat
 " | tee "$OUT/yosys.log"
@@ -47,7 +47,6 @@ nextpnr-ecp5 \
   --25k --package CABGA256 --speed 6 \
   --json "$OUT/tt_um_proteus.json" \
   --freq 32 \
-  --timing-allow-fail \
   --report "$OUT/report.json" \
   --textcfg "$OUT/tt_um_proteus.config" \
   2>&1 | tee "$OUT/nextpnr.log"
