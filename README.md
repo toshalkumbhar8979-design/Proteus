@@ -1,78 +1,66 @@
 # Proteus-1
 
-**A field-reprogrammable protocol engine for the Jane Street × Tiny Tapeout ASIC
-competition.** One 8×4 CMOS5L tile set, reprogrammable after fabrication, with
-an assembler, a cycle-accurate ISS, and a cocotb verification suite.
+**Record a bus transaction, replay its edges, then flip one bit to test how a device reacts.**
+Proteus-1 is a field-reprogrammable 8-bit protocol processor for the Jane Street ×
+Tiny Tapeout ASIC competition. A host loads firmware over SPI. The same chip can
+play either end of a UART, SPI or I²C exchange.
 
-Proteus-1 is not a bag of fixed UART, SPI, and I2C peripherals. It is a
-cycle-deterministic 8-bit CPU whose instruction set is built around pins, edges,
-and time, plus a host loader and a capture FIFO for looking at live buses.
+**32 MHz** · **8×4 IHP SG13CMOS5L** · **24 digital pins** · **22 firmware images** · **Pre-silicon**
 
-## In sixty seconds
+[Run the tests](#quick-start) · [Replay a waveform](docs/replay.md) · [Datasheet](docs/datasheet.pdf) · [Routed layout](#the-layout) · [Verification](docs/verification.md)
 
-Proteus-1 turns one 8×4 chip into a UART, an SPI controller or target, an
-I2C peer, a PS/2 interface or a JTAG controller by loading different firmware.
-Ordinary instructions take one clock. The assembler, simulator and RTL share
-a timing model that lets a program specify the spacing between pin changes.
+## Watch the chip in simulation
 
-**[Capture and replay with one upload](docs/replay.md).** A trigger starts
-recording, then an independent scheduler reproduces the captured waveform
-while the CPU is halted. Firmware can also queue its own events, change one
-symbol with an XOR mask, and keep driving unrelated pins. A separate host
-compiler remains available for editing a recording before replay.
+[![Nine simulated traces, starting with an input waveform replayed while the CPU is halted](https://raw.githubusercontent.com/toshalkumbhar8979-design/Proteus/b3992e31e679605d069e0b34e2e883c34874853b/docs/images/demo.gif)](https://raw.githubusercontent.com/toshalkumbhar8979-design/Proteus/b3992e31e679605d069e0b34e2e883c34874853b/docs/images/demo.gif)
 
-The test suite also checks UART, SPI and I2C waveforms, exercises the USB
-line coder and CRC helpers, and compares all 136 opcode/subop pairs against
-the instruction-set simulator. Six formal properties cover specific control
-and storage invariants. The [local layout](hardened/) includes the complete event engine.
+[Open the 52-second GIF](https://raw.githubusercontent.com/toshalkumbhar8979-design/Proteus/b3992e31e679605d069e0b34e2e883c34874853b/docs/images/demo.gif) · [Trace recorder](scripts/record_demo.py) · [Renderer](scripts/render_demo.py) · [Earlier five-scene video](docs/demo.mp4) · [Video source](scripts/make_demo_video.py)
+
+The nine scenes use signals recorded from passing cocotb tests. Playback is
+slowed so you can follow the clock cursor. The first scene aligns the input
+and replay at their first events.
+
+| Scene | What to watch |
+|---|---|
+| 1 · [Replay](programs/autonomous_replay.s) | The CPU halts. Five events on the output match the input over 685 clock samples. |
+| 2 · [Fault injection](programs/event_fault.s) | Flipping bit 2 changes only the second output from `0x42` to `0x46`. The timer wraps before the final event. |
+| 3 · [Missing edge](programs/pin_guard.s) | A two-clock glitch is ignored. Three high samples arm the wait. If no reply arrives in 64 further samples, firmware reports `0xE1`. |
+| 4–8 · Protocols | Follow a UART character, SPI transfer, I²C exchange, PS/2 frame and USB DATA0 packet. |
+| 9 · Rolling capture | After 49 changes the table holds the most recent 32 events. |
+
+## How it works
 
 ![Proteus-1 architecture showing capture, scheduler and output selection](docs/images/block_diagram.png)
 
-*Capture and replay share the 32-entry table below the core.
-[Architecture](docs/architecture.md) · [Diagram source](docs/figures/block_diagram.tex) · [Vector PDF](docs/images/block_diagram.pdf)*
+[Architecture](docs/architecture.md) · [LaTeX diagram source](docs/figures/block_diagram.tex) · [Vector diagram](docs/images/block_diagram.pdf)
 
-![Nine simulated Proteus-1 traces with a moving clock cursor and decoded pin values](docs/images/demo.gif)
+- **Time each edge.** Ordinary instructions retire in one clock. `WAIT n` takes
+  exactly `n` clocks, with zero encoding 256. `SETB`, `CLRB` and `TGLB` change
+  pins without touching the accumulator.
+- **Wait for a peer.** `WAIT_PIN0/1` and `WAIT_EDGE` sample a pin mask. Use
+  `PIN_LIMIT` to bound the wait and `EV_STAT` to check for a timeout.
+- **Choose what to record.** Trigger on a masked match, entry, exit or a
+  configurable number of consecutive matches. Each recorded change stores a
+  16-bit timestamp and both eight-bit input banks.
+- **Replay with one upload.** Capture and playback share a 32-entry table.
+  After capture stops, the scheduler can drive selected outputs while the CPU
+  halts or controls other pins. Firmware can also queue events directly.
+  The [replay guide](docs/replay.md) covers both on-chip and host-edited playback.
+- **Share a bus.** Each bidirectional pin has its own output enable and
+  open-drain control for I²C and shared connections.
 
-**Watch the signals.** The first three scenes show autonomous replay, a
-single injected fault and recovery from a missing edge. The next six show
-UART, SPI, I²C, PS/2, a USB DATA0 packet and rolling capture. Each trace
-comes from a passing cocotb test. Playback is slowed for readability. The
-input and replay traces in the first scene are aligned at their first event.
-
-The earlier [five-scene video](docs/demo.mp4) is also available (1320 × 720,
-38 s). Its source is [make_demo_video.py](scripts/make_demo_video.py).
-
-## Why a protocol CPU?
-
-Protocol emulation is a **timing** problem, not a peripheral checklist.
-
-- Every ordinary instruction retires in **exactly one clock**. No pipeline, no
-  branch penalty, no hidden wait state.
-- `WAIT n` burns exactly `n` clocks (0 means 256).
-- `WAIT_PIN0/1` and `WAIT_EDGE` stall on a masked pin level or edge.
-- `SETB` / `CLRB` / `TGLB` change pins without touching the accumulator.
-- A 16-bit cycle counter timestamps every capture.
-- The 32-entry capture FIFO records `{timer[15:0], uio_in, ui_in}` on every pin
-  change, with a masked pattern trigger, so the same chip can **observe** a bus
-  as well as drive it.
-- Each bidirectional pin has output enable **and open-drain** control, which is
-  what I2C, wired-OR buses, and target-role emulation need.
-
-New protocols are firmware loaded over the configuration port after
-fabrication. The same chip can be a UART, an SPI controller in modes 0–3, an
-I2C target, a PS/2 device or host receiver, a JTAG/SWD bit-banger, or a small logic analyzer.
-
-## Verified today
+## Verification results
 
 The [full build](https://github.com/toshalkumbhar8979-design/Proteus/actions/workflows/gds.yaml) starts from RTL.
 The [fallback](https://github.com/toshalkumbhar8979-design/Proteus/actions/workflows/verified-gds.yaml) checks the source
 and layout hashes before packaging the [locally verified GDS](hardened/).
-Both run Tiny Tapeout precheck and exercise the submitted gate netlist.
+Both workflows run Tiny Tapeout precheck and exercise the submitted gate netlist.
+The figures below describe the local build. GitHub runtime is reported separately
+in the [full build history](https://github.com/toshalkumbhar8979-design/Proteus/actions/workflows/gds.yaml).
 
 | Item | Result |
 |---|---|
 | RTL | 6 Verilog-2001 modules, one clock, every flop reset or loaded before use |
-| Cocotb tests | **40/40 pass** (scheduler, autonomous replay, indexed faults, bounded waits, reset, back-to-back loader at clk/4, replay, 256-word program/128-byte data/16-deep stack, ALU/memory, waits, timer, UART, SPI controller/target modes 0–3, I2C master/target 100/400 kHz, PS/2 both directions, JTAG master, capture + trigger + overflow + roll + 16-bit timestamp span, CRC-16/CRC-5, USB line code transmit and receive, a differential USB packet with SE0, opcode sweep, co-simulation) |
+| Cocotb tests | **40/40 passed** across the loader, CPU, memory, timing, protocols, capture, replay and fault injection. [Test-by-test coverage](docs/verification.md) |
 | RTL vs ISS | all 136 opcode/subop encodings executed in lock-step, plus 1,000 randomized cycles; every architecturally visible register compared |
 | Assembler/ISS tests | **14/14 pass** |
 | Synthesis | **430,392 µm²** mapped in LibreLane with IHP integrated clock gates. The standalone ungated comparison measured 526,653 µm². See [verification](docs/verification.md#3-synthesis-and-lint). |
@@ -87,69 +75,81 @@ Both run Tiny Tapeout precheck and exercise the submitted gate netlist.
 
 ## The layout
 
-![Routed Proteus-1 core showing four metal layers and vertical power straps](docs/images/die.png)
+[![Routed 8×4 Proteus-1 macro with local metal wiring and vertical power straps](https://raw.githubusercontent.com/toshalkumbhar8979-design/Proteus/b3992e31e679605d069e0b34e2e883c34874853b/docs/images/die.png)](https://raw.githubusercontent.com/toshalkumbhar8979-design/Proteus/b3992e31e679605d069e0b34e2e883c34874853b/docs/images/die.png)
 
-*KLayout rendering of the [8×4 GDS](hardened/). Metal1 through Metal3 show
-local wiring. The dark vertical bars on Metal4 carry power. This view
-covers the user macro. The carrier and pad ring are outside its boundary.*
+[Full-resolution die image](https://raw.githubusercontent.com/toshalkumbhar8979-design/Proteus/b3992e31e679605d069e0b34e2e883c34874853b/docs/images/die.png) · [GDS, LEF and netlist](hardened/) · [Timing](hardened/reports/timing.rpt) · [DRC](hardened/reports/drc.magic.rpt) · [LVS](hardened/reports/lvs.netgen.rpt)
 
-## One core, every protocol
+KLayout shows the four routing layers of the 8×4 user macro. The dark vertical
+bars on Metal4 carry power. The carrier and pad ring sit outside this boundary.
+Standard cells occupy **43.03% of the core** before fill. The remaining space
+is spread across the rows and helps the router reach individual pins.
 
-There is no UART block, no SPI block, no I2C block. The table below is the same
-core running 22 firmware images across ten protocol roles.
-Every row is a cocotb test against the RTL through the real loader, not a
-hand-written waveform.
+The [antenna repair](scripts/diode.tcl) connects one diode to an existing
+Metal2 route. The final layout passed antenna, DRC and LVS checks.
+OpenROAD still flags **1,903 slew, 93 capacitance and 82 fanout violations**.
+The smallest hold margin is 56.5 ps. Review these [electrical limits](docs/verification.md#4-hardened-build)
+before fabrication.
+
+## Protocol and timing tests
+
+The [testbench](test/test.py) loads firmware through the configuration pins.
+These tests exercise the same CPU and pin hardware across all roles.
 
 | Protocol | Role | Timing at 32 MHz | Mechanism in firmware | Test |
 |---|---|---|---|---|
 | UART 8N1 | transmitter | 76.8 kbaud, 417 clocks per bit | `ROR`, `OUT UO`, two waits and loop control | `test_uart_tx` |
 | UART 8N1 | receiver | 76.8 kbaud | `WAIT` to the bit centre, sample `ui_in` | `test_uart_rx` |
-| SPI | controller | modes 0–3, both clock polarities | drive SCK, sample on the active edge | `test_spi_master`, `test_spi_other_modes` |
+| SPI | controller | modes 0–3, both clock polarities | drive SCK and MOSI, verify `0xA5` with a mode-aware receiver | `test_spi_master`, `test_spi_other_modes` |
 | SPI | target | modes 0–3 | `WAIT_PIN` on the selected SCK edge, shift on the pad | `test_spi_target`, `test_spi_target_modes` |
-| I2C | controller | ~100 kHz and ~386 kHz (156 and 38-clock half periods) | open-drain `uio`, `WAIT` per phase | `test_i2c_master`, `test_i2c_master_400k` |
+| I2C | controller | ~100 kHz and ~386 kHz (156 and 38 wait clocks per phase) | open-drain `uio`, `WAIT` per phase | `test_i2c_master`, `test_i2c_master_400k` |
 | I2C | target | 100 kHz and 400 kHz | open-drain ACK, edge waits on SCL | `test_i2c_target`, `test_i2c_target_400k` |
 | PS/2 | device | ~10.5 kHz (9 × `WAIT 167`) | open-drain clock and data, odd parity | `test_ps2_device` |
 | PS/2 | device receiver | host-paced | sample DATA on the falling edge, start/8 data/parity/stop | `test_ps2_receive` |
 | JTAG | master | TCK half period from `WAIT` | TAP walk to Shift-DR, 32-bit DR scan | `test_jtag_idcode` |
 | USB low speed | data packet | 21/22-clock dither, 1.506 Mbit/s (inside ±1.5%) | `SER_LD`/`SER_NEXT` line code, `SER_JK` differential pair on D-/D+, SE0 end-of-packet, `CRC16_ADD`/`LO`/`HI` payload CRC | `test_usb_data_packet` |
-| USB low speed | packet receiver | 21 clocks per bit | `RX_RST`/`RX_BIT` undo NRZI and stuffing, violation latched | `test_nrzi_receive` |
+| USB line coding | NRZI decoder | testbench-strobed samples | `RX_RST`/`RX_BIT` undo NRZI and stuffing, violation latched | `test_nrzi_receive` |
+| Trigger and timeout | pin monitoring | 3 consecutive matches, then 64 additional samples | Reject a glitch and distinguish a late edge from a timeout | `test_trigger_timeout` |
 | Scheduler | replay | one output update per clock | Masked output, timed events, indexed bit flips | `test_scheduled_fault`, `test_autonomous_replay` |
 | Capture | analyzer | every pin change, 32 entries deep with 16-bit timestamps; FIFO or roll mode | `CAP_EN`, drain through `CAP_UI`/`CAP_UIO`/`CAP_TS`/`CAP_TSH` | `test_capture`, `test_capture_overflow`, `test_capture_roll`, `test_capture_timestamp_span` |
 
-Both ends of UART, SPI and I2C are firmware. That is the flexibility claim made
-concrete: the hard part of either role is a program, not a hard macro. The price
-is that peak throughput is set by the instruction loop, so this design competes
-on exactness and reconfigurability, not on raw bit rate.
+Instruction timing determines the maximum firmware bit rate. USB coverage
+includes framing, line coding and CRC checks. A complete USB device, SWD
+and 10BASE-T remain outside the demonstrated scope.
 
 ![JTAG scan waveform: TCK, TMS, TDI and TDO captured from the cocotb run, with
 the sampled bits under the clock edges](docs/images/jtag_waveform.png)
 
-*Captured from the simulation, not drawn: eight of the 32 shift clocks of
-`test_jtag_idcode`. `TCK` idles high and is pulsed low by the firmware, `TMS` is
-held low for the whole scan, and `TDO` is the modelled TAP shifting out its
-IDCODE. Regenerate with `python scripts/make_waveform.py` after
-`fst2vcd test/tb.fst > test/tb.vcd`.*
+*Eight of 32 shift clocks from `test_jtag_idcode`. The firmware pulses TCK
+low and the modelled TAP shifts its IDCODE onto TDO. Regenerate with
+`python scripts/make_waveform.py` after `fst2vcd test/tb.fst > test/tb.vcd`.*
 
 ## ISA at a glance
 
-Sixteen-bit words: 5-bit opcode, 3-bit sub-opcode,
-8-bit immediate. Seventeen instruction classes cover ALU, shifts, load/store, pin I/O, branches, calls, waits, timer, capture, events, CRC, and the USB line coder. The full encoding, flag rules,
-and cycle costs are in [`docs/isa.md`](docs/isa.md).
+Each 16-bit instruction has a 5-bit opcode, a 3-bit sub-opcode and an
+8-bit immediate. The [ISA 1.2 reference](docs/isa.md) documents all 17 classes,
+their flags and cycle counts.
 
-```
-LDI A, 0x50        ; one cycle
-OUT UO, A          ; one cycle
-WAIT 255           ; exactly 255 cycles
-SETB UIO, 0x08     ; one cycle, no accumulator clobber
-WAIT_PIN1 UI, 0x08 ; stall until the pin is high
-CALL uart_tx       ; one cycle, 16-deep return stack
+This excerpt from [pin_guard.s](programs/pin_guard.s) shows how firmware
+detects a missing reply. An edge on the last permitted sample still succeeds.
+
+```asm
+PIN_LIMIT 64
+OUT UO, 0x55
+WAIT_EDGE UI, 2
+EV_STAT
+AND A, 4
+JZ success
+OUT UO, 0xE1
+HALT
+success:
+OUT UO, 0xC3
+HALT
 ```
 
 ## Protocol helpers on the die
 
-Three small blocks make line-coded protocols firmware-shaped instead of a timing
-argument. All are original RTL, all are single-cycle, and together they cost
-**4,749 µm²** — 1.5% of the mapped area.
+The CPU handles framing and pin timing. Single-cycle helper instructions
+update the CRC, encode NRZI or decode a sampled level.
 
 | Block | Instructions | What it does |
 |---|---|---|
@@ -158,11 +158,9 @@ argument. All are original RTL, all are single-cycle, and together they cost
 | USB line coder | `SER_LD`, `SER_NEXT`, `SER_BUSY` | NRZI with bit stuffing: returns the next line level in `A`, so firmware picks the pad |
 | USB line decoder | `RX_RST`, `RX_BIT`, `RX_ONES`, `RX_ERR` | the inverse: takes the sampled level in `A[0]`, returns the data bit, consumes the stuffed zero, flags a violation |
 
-A shift-out loop becomes `SER_NEXT` plus an `OUT`, and each CRC is one
-instruction per byte or bit instead of a software loop. That is what makes the
-low-speed USB story credible: the chip does the line coding and the CRC itself,
-which is exactly what the competition asks for on the stretch protocols, while
-the timing still comes from `WAIT`.
+[usb_data_tx.s](programs/usb_data_tx.s) sends a DATA0 packet with payload
+`0x11 0x22`. It alternates 21- and 22-clock bit intervals, drives the
+differential pair with `SER_JK` and ends the packet with both lines low.
 
 ## Memory and I/O map
 
@@ -171,8 +169,9 @@ the timing still comes from `WAIT`.
 | Program | 256 × 16 | asynchronous read, loader write |
 | Data | 128 × 8 | direct and `X`-indexed addressing |
 | Pins | 24 | `ui_in`, `uo_out`, `uio` with OE/OD |
-| Timer | 16 | free-running, atomic low/high read |
-| Capture | 32 × 32 | `{timer[15:0], uio_in, ui_in}` per pin change, optional pattern trigger |
+| Return stack | 16 × 8 | Return addresses for nested calls |
+| Timer | 16 bits | free-running, atomic low/high read |
+| Capture / scheduler | 32 × 32 | `{timer[15:0], uio_in, ui_in}` per change, shared with scheduled events |
 
 ## Host loader
 
@@ -232,7 +231,20 @@ docker run --rm --network none -v "${PWD}:/work" proteus-test:local
 
 The image includes Icarus 13 from the LibreLane toolchain. It runs the Python
 tests, assembles every example and runs the complete RTL suite. Build products
-stay in the mounted checkout. The GDS workflow uses the Tiny Tapeout action.
+stay in the mounted checkout. The [hardening guide](hardened/) covers both layout workflows.
+
+### Rebuild the nine-scene GIF in Docker
+
+After building the test image above, run these commands in PowerShell.
+
+```powershell
+docker build -t proteus-demo:local -f scripts/Demo.Dockerfile scripts
+docker run --rm --network none -v "${PWD}:/work" proteus-demo:local
+```
+
+The renderer writes `docs/images/demo.gif`. The README embeds the
+[verified revision](https://github.com/toshalkumbhar8979-design/Proteus/commit/b3992e31e679605d069e0b34e2e883c34874853b)
+of the GIF and die image so they remain paired with the reported layout.
 
 ### Local tools
 
@@ -254,19 +266,17 @@ cd test && python3 -m pip install -r requirements.txt && make -B && cd ..
 # 4. Area against the IHP cells (PDK_ROOT must point at IHP-Open-PDK).
 PDK_ROOT=$HOME/pdk/IHP-Open-PDK ./scripts/synth_area.sh
 
-# 5. Regenerate the block diagram and the demonstration animation.
+# 5. Regenerate the block diagram from its LaTeX source.
 make figures
-docker build -t proteus-test:local -f test/Dockerfile test
-docker build -t proteus-demo:local -f scripts/Demo.Dockerfile scripts
-docker run --rm --network none -v "${PWD}:/work" proteus-demo:local
 ```
 
 ### Writing your own program
 
-A new protocol is an assembly file, not an RTL change:
+Start with an existing firmware image and inspect its cycle trace.
 
 ```sh
-python3 tools/proteus_asm.py programs/uart_tx.s -o build/programs/uart_tx.json
+mkdir -p build/programs
+python3 tools/proteus_asm.py programs/uart_tx.s -o build/programs/uart_tx
 python3 tools/proteus_iss.py build/programs/uart_tx.json --cycles 2000 --trace
 ```
 
@@ -283,6 +293,7 @@ tools/     assembler, disassembler, ISS, toolchain tests
 programs/  assembly sources for UART, SPI, I2C, USB packets, capture, self-test
 test/      cocotb testbench and protocol tests
 docs/      architecture, ISA, datasheet, bring-up note, verification report, competition write-up
+hardened/  checked GDS, LEF, logical netlist, manifest and reports
 host/      MicroPython loader for RP2350 / any SPI host
 scripts/   synthesis, area, formal and figure/animation helpers
 ```
@@ -300,14 +311,10 @@ scripts/   synthesis, area, formal and figure/animation helpers
 
 ## Status and limitations
 
-The RTL, assembler, ISS, and tests are complete for the competition baseline.
-The program memory is 256 words, doubled from the 128-word build that was the
-right answer at 6×4. The USB demo alone is 116 instructions. With the larger memories and
-shared clock enables, LibreLane maps the full design to 430,392 µm².
-The 32 MHz clock leaves a small positive hold margin after routing.
-The [verification report](docs/verification.md#4-hardened-build) lists the
-remaining electrical warnings. There is no SRAM macro, interrupt controller
-or data-memory readback command.
+The design has been simulated and routed. No silicon or FPGA board
+measurements are available. The 256-word program store fits all 22 examples
+individually. The chip runs one firmware image at a time and has no SRAM
+macro, interrupt controller or data-memory readback command.
 
 **Submission is pending.** Check the [submission checklist](docs/submission-checklist.md)
 and the Actions results for the chosen revision before submitting. The
