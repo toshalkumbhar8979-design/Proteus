@@ -138,7 +138,12 @@ reduced mapped area from 735,392 to **430,392 µm²** in the [LibreLane
 comparison](verification.md#six-hour-routing-limit). The gates share a
 write enable across a row of storage. This removed thousands of feedback
 paths and reduced the number of hold buffers needed after clock-tree
-synthesis. Current signoff is pending.
+synthesis. The [expanded 8×4 layout](../hardened/) uses 519,838 µm²
+of cells and meets 32 MHz with +0.8234 ns worst setup and +0.0565 ns worst
+hold in local extraction. The corrected layout passed Magic DRC, LVS,
+antenna checks, all 10 Tiny Tapeout prechecks and 36 pin-level tests.
+The [report](verification.md#4-hardened-build) lists remaining slew,
+capacitance and fanout warnings.
 
 The following results describe only the earlier **8×4** build of
 `18f08e0`, before the larger memories, stack and trigger. The Tiny Tapeout GDS action
@@ -167,8 +172,8 @@ The USB demonstration covers packet framing. A complete USB device and
 
 ## What comes next
 
-The priority is a routed 8×4 build at 32 MHz with passing precheck, timing
-and post-route tests. A physical board run would then check the loader and
+Review the electrical warnings and verify both Actions runs on the
+submission revision. A physical board run would check the loader and
 pin timing against real peripherals. The [verification report](verification.md)
 separates the measured results from the remaining work.
 

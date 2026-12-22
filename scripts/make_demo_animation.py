@@ -1,4 +1,6 @@
-"""Render the multi-protocol demonstration as an animated GIF.
+"""Render the original five-scene demo for the video workflow.
+
+Run scripts/demo.sh for the current README animation.
 
 Every frame is drawn from a cocotb dump of the test that proves the behaviour, so
 the animation is a recording of the simulation rather than an illustration. This
@@ -41,7 +43,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 DUMPS = Path("/tmp") if Path("/tmp").is_dir() else ROOT
-OUT = ROOT / "docs/images/demo.gif"
+OUT = ROOT / "build/legacy-demo.gif"
 FRAMES_DIR = ROOT / "build/anim"
 
 BG = "#0E1726"

@@ -1,0 +1,42 @@
+{
+  "sources": {
+    "info.yaml": "d0f3375aaf39542cf5ce846c09729ab6b5aa063cea40fb6a2d5bcde222bdbce3",
+    "scripts/diode.tcl": "f20fd335d8ea4732a6a77534450c9952261d0b7063dc7e4b548c9c880b313ee5",
+    "scripts/harden.py": "73206b73c45120032928b548d9a3211968cf39a41430e8325b124ae6d40d9a0e",
+    "src/config.json": "232783c3fca5b038eb35861ec1833d106a8d7e274d5d071f07fbd0bda21f1707",
+    "src/proteus_capture.v": "733fbb30b6a15c9237a676c52281cfe1b829def2acb5b23d5f44f78db981c0da",
+    "src/proteus_core.v": "4d07e73c1a5a26ed5213d5e34289e90fab8226e8558c1ce6ae7b6c2494afd382",
+    "src/proteus_data_ram.v": "0617e023863c073c4d68393cd686a4b4a45aa83a2c6aabf52d5ff34f20e02d98",
+    "src/proteus_loader.v": "f9081349585e9c85260ad859bbac6c6acd0a187139c49c2d12da0a0328b33292",
+    "src/proteus_prog_ram.v": "2cfb43956c8b8d227c84226163f63bd2916c2cbf69d3dd52183ba50f79763024",
+    "src/tt_um_proteus.v": "2a0a3d3128779ffca38c47c977f6c02ada0d0fd1eb2d2f330c601cf481267c42"
+  },
+  "files": {
+    "tt_um_proteus.gds": "6440444bd861679123871622d059d28127cff52b734e9aa5b1b3b290d00c6477",
+    "tt_um_proteus.lef": "08235ee5eb7044b12240ef816701913f3308484976b72b6e7708b717fe780903",
+    "tt_um_proteus.v": "f74e32914a368e3876b96cd4b70abfd47ea0aba1b529beaacfe0bcbc765548d8"
+  },
+  "checks": {
+    "route__drc_errors": 0,
+    "route__antenna_violation__count": 0,
+    "antenna__violating__nets": 0,
+    "antenna__violating__pins": 0,
+    "design__critical_disconnected_pin__count": 0,
+    "design__lvs_error__count": 0,
+    "magic__drc_error__count": 0,
+    "timing__hold_vio__count": 0,
+    "timing__setup_vio__count": 0,
+    "timing__hold__ws": 0.05648087712950497,
+    "timing__setup__ws": 0.8233911563406116,
+    "design__instance__area__stdcell": 519838,
+    "design__instance__utilization": 0.430268,
+    "design__max_cap_violation__count": 93,
+    "design__max_slew_violation__count": 1903,
+    "design__max_fanout_violation__count": 82,
+    "design__disconnected_pin__count": 1,
+    "ir__drop__worst": 8.78e-05,
+    "before_eco_antenna_count": 1,
+    "precheck_passes": 10,
+    "gate_test_passes": 36
+  }
+}

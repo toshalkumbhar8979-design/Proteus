@@ -1,0 +1,55 @@
+name: CMOS5L submission tests
+description: Run the pin-level suite on the netlist delivered by Tiny Tapeout
+inputs:
+  archived:
+    description: Compare the submission against the verified archive
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: tt_submission
+        path: build/submission
+    # custom_gds records the PDK name only. Pin the exact IHP models here.
+    - uses: actions/checkout@v6
+      with:
+        repository: IHP-GmbH/IHP-Open-PDK
+        ref: 2bbec755dc67ca3db0261c3d6163e15735d66710
+        path: build/pdk
+        sparse-checkout: |
+          ihp-sg13cmos5l/libs.ref/sg13cmos5l_io/verilog
+          ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog
+    - name: Simulate the submitted netlist
+      shell: bash
+      env:
+        ARCHIVED: ${{ inputs.archived }}
+      run: |
+        docker build -t proteus-test:local -f test/Dockerfile test
+        docker run --rm --network none -e ARCHIVED -v "${{ github.workspace }}:/work" \
+          proteus-test:local bash -ec '
+            submission=build/submission/tt_submission
+            if [[ "$ARCHIVED" == true ]]; then
+              python scripts/verified_layout.py
+              for file in tt_um_proteus.{gds,lef,v}; do
+                cmp "build/verified/$file" "$submission/$file"
+              done
+            fi
+            cp "$submission/tt_um_proteus.v" test/gate_level_netlist.v
+            cd test
+            make -B GATES=yes PDK_ROOT=/work/build/pdk
+            python -m cocotb_tools.check_results results.xml
+          '
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: gatelevel_test_results
+        path: |
+          test/results.xml
+          test/tb.fst
+          test/tb.vcd
+          test/output/*
+    - uses: test-summary/action@v2.6
+      if: always()
+      with:
+        paths: test/results.xml

@@ -112,7 +112,7 @@ The complete event engine mapped to **430,392 µm²** in LibreLane.
 This is 8,647 µm² above the preceding clock-gated design. The 44% placement
 trial used 516,741 µm² after clock-tree and hold repair, or 42.77% of
 the core, with 405 hold buffers. This leaves about 691,429 µm² of distributed
-row space. The routing trial reserves 36%, 10% and 15% of tracks on Metal2,
+row space. The earlier routing trial reserved 36%, 10% and 15% of tracks on Metal2,
 Metal3 and Metal4 respectively. It reported 1,654 global overflow units
 before antenna repair, compared with 21,085 with the default layer reserves
 on the same placement. Post-global-route timing repair is enabled with
@@ -180,8 +180,7 @@ For example, at this checkpoint the estimated typical hold slack was
 parasitics. Extracted post-route timing is still required.
 
 The 256 × 16 program RAM, 128 × 8 data RAM, 16-entry stack and triggered
-32-entry capture remain intact. The 8×4 design still needs current GDS,
-timing, precheck and post-route simulation. The
+32-entry capture remain intact. The
 [competition FAQ](https://blog.janestreet.com/protocol-emulator-asic-competition/)
 also allows local Tiny Tapeout hardening followed by the custom GDS action
 and precheck.
@@ -191,12 +190,50 @@ by the simulator, though no instruction branches on it.
 
 ## 4. Hardened build
 
-> **These numbers predate the 256-word memory, 128-byte data memory, 16-entry
-> stack and capture trigger.** They describe commit `18f08e0`, which is the RTL
-> that was hardened; the current `main` adds those blocks plus the 16-bit
-> capture timestamp and the `SER_JK` helper, so it needs its own run before any of
-> the figures below are quoted as current again.
->
+### Current 8×4 layout
+
+The [local archive](../hardened/) contains the GDS, LEF and logical
+gate netlist for ISA 1.2. Its manifest binds the design inputs and outputs.
+The build used IHP SG13CMOS5L, LibreLane 3.1.0rc1 and a 31.25 ns period.
+
+| Extracted corner | Worst setup | Worst hold | Setup / hold violations | Max cap | Max slew |
+|---|---:|---:|---:|---:|---:|
+| Slow, 1.08 V, 125 °C | +0.8234 ns | +0.5350 ns | 0 / 0 | 89 | 1,903 |
+| Typical, 1.20 V, 25 °C | +12.6381 ns | +0.2300 ns | 0 / 0 | 91 | 269 |
+| Fast, 1.32 V, −40 °C | +18.8878 ns | +0.0565 ns | 0 / 0 | 93 | 10 |
+
+OpenROAD also flagged 82 fanout violations and the unused `ena` input.
+The slew, load and fanout warnings warrant review, especially with the
+small fast-corner hold margin. The positive slack is an STA result for
+the supplied models. No silicon measurements exist.
+
+The 22,308 instances before filler insertion include 6,751 sequential
+cells, 465 integrated gates and 386 protection diodes. They occupy
+519,838 µm² of the 1,208,170 µm² core. The remaining 688,332 µm² is
+distributed across rows. It includes space needed for routing and fill.
+OpenSTA estimates 1.825 mW typical at 32 MHz with default activity.
+Both supply grids are connected. Static drop estimates assume the
+tool's default source locations and do not cover dynamic supply noise.
+
+[Hosted run 50826197361](https://github.com/toshalkumbhar8979-design/Proteus/actions/runs/50826197361)
+exceeded six hours. The revised flow keeps the default layer model through
+clock-tree synthesis, then opens Metal1 for local signals and keeps clocks
+on Metal2 and above. The 100 global and 32 detailed iteration limits and
+all verification stages remain. Rail-only filler cells avoid introducing
+new Metal1 shapes across routed signals. This sacrifices automatic decap
+fill, so transient power integrity remains an open question.
+
+The router reached zero routing errors with one antenna violation.
+A single diode, a 3.84 µm Metal1 connection and one via on `net1871`
+cleared the violation. In a rejected first attempt the diode touched the
+reset route on `net2595`. LVS caught the short even though geometry checks
+and simulation passed. The corrected diode sits west of the reset wire. The route
+error count describes the router output before that change. Placement,
+antenna checks, extraction, timing, Magic DRC, LVS and the 10 Tiny Tapeout
+prechecks were run on the corrected design. All 36 pin-level tests passed.
+
+### Historical 8×4 build before the memory expansion
+
 > The numbers in this section come from the **8×4** hardening of commit `18f08e0`,
 > which is the design that includes the 32-entry capture buffer, the CRC
 > registers, the line coder and the NRZI receiver. Run:
@@ -219,7 +256,7 @@ synthesis figure is only an estimate of them.
 | DRC errors | 0 |
 | LVS errors | 0 |
 | Antenna, power-grid violations | 0 / 0 |
-| Gate-level tests | 23/23 pin-level pass; 3 white-box tests skipped by design. The current RTL adds 13 pin-level tests, so the next hardened build will run 36 |
+| Gate-level tests | 23/23 pin-level pass; 3 white-box tests skipped by design. The current RTL adds 13 pin-level tests, bringing the new total to 36 |
 
 The worst path that broke the 48 MHz run needed 25.0 ns. At the declared 31.25 ns
 period the slow corner reports 8.89 ns of margin on the 8×4 build, which is more
@@ -245,11 +282,12 @@ The `GATES=yes` path runs the same cocotb suite against a flattened netlist.
 Four co-simulation tests read named core registers and are skipped there.
 All 36 pin-level tests passed on the integrated-clock-gate synthesis netlist
 using Icarus 13 in Docker, including capture/replay, maximum-rate loader
-readback and the full 16-level stack unwind. Post-route results still
-belong to the previous revision.
+readback and the full 16-level stack unwind. The same tests passed on
+the final routed netlist after the antenna repair.
 
 ```
 Current synthesis netlist       36 passed, 4 skipped, 0 failed
+Current routed netlist          36 passed, 4 skipped, 0 failed
 18f08e0 post-route netlist      23 passed, 3 skipped, 0 failed
 ```
 
@@ -360,7 +398,7 @@ These are the honest gaps. They are not covered by the numbers above.
   failed post-route setup at the slow corner: WNS -4.1715 ns over 346 paths,
   with a 25.0 ns critical path. The historical 6×4 build passed at 32 MHz
   with +6.10 ns of slow-corner slack. The prior 8×4 build passed with
-  +8.90 ns. The expanded 8×4 design still needs timing signoff at 32 MHz.
+  +8.90 ns. The expanded 8×4 design has +0.8234 ns at 32 MHz locally.
 - **Four co-simulation tests are RTL-only.** `test_event_cosim`, `test_timer_cosim`,
   `test_opcode_sweep`, and `test_random_cosim` read named core registers, which
   the flattened gate-level netlist does not preserve. They are skipped when

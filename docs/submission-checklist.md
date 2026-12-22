@@ -7,7 +7,7 @@ the status column only with evidence; do not tick an item because it is planned.
 |---|---|---|
 | Public open-source repository | this repository, MIT | **done (public GitHub repository)** |
 | RTL for a reprogrammable protocol emulator | `src/` | **done** |
-| 8×4 tile allocation (the rules' maximum) | `info.yaml` (`tiles: "8x4"`) | **done** (declared, new signoff pending) |
+| 8×4 tile allocation (the rules' maximum) | `info.yaml` (`tiles: "8x4"`) | **done** (verified against the template) |
 | IHP CMOS5L target | `info.yaml`, `src/config.json`, `.github/workflows/gds.yaml` | **done** |
 | Architecture documentation | `docs/architecture.md` | **done** |
 | Instruction-set documentation | `docs/isa.md` | **done** |
@@ -20,16 +20,16 @@ the status column only with evidence; do not tick an item because it is planned.
 | Both controller and target roles | UART, SPI, I2C firmware and tests | **done** |
 | Other protocol beyond the headline three | PS/2 device transmitter and receiver, and a JTAG master, each with a test | **done** |
 | Host loader documented | `docs/info.md`, `host/proteus_host.py` | **done** |
-| GDS build | [Previous hosted attempt](https://github.com/toshalkumbhar8979-design/Proteus/actions/runs/48383241369) | **Blocked on current signoff.** The job timed out in detailed routing. The last passing build was `18f08e0`. |
-| Tiny Tapeout precheck | `precheck` job in `gds.yaml` | **Pending** for the expanded design |
-| Post-route timing | GDS action report | **Pending** for the expanded design at 32 MHz |
-| Gate-level smoke test | `test/Makefile GATES=yes`, `gl_test` job | **36/36 pin-level tests pass** on the current synthesis netlist. The post-route 23/23 result belongs to `18f08e0`. Four white-box tests run at RTL only. |
+| GDS build | [Local archive](../hardened/) and [full hosted flow](../.github/workflows/gds.yaml) | Local DRC, LVS and antenna checks passed. Check Actions for hosted status. |
+| Tiny Tapeout precheck | [Fallback workflow](../.github/workflows/verified-gds.yaml) | 10/10 passed locally |
+| Post-route timing | [Verification report](verification.md#4-hardened-build) | 32 MHz, +0.8234 ns setup, +0.0565 ns hold. Electrical warnings remain. |
+| Gate-level smoke test | `test/Makefile GATES=yes` | 36/36 pin-level tests passed on both synthesis and routed netlists. Four internal checks run at RTL only. |
 | Formal verification | `scripts/formal.sh`, `formal` CI job | **6 invariants proved** (BMC + induction), including the return stack |
 | FPGA check without hardware | `scripts/synth_fpga.sh` | **ECP5 map and route passed** at 49.83 MHz estimated, 32 MHz target |
 | AI-use disclosure | `docs/competition.md` | **done** |
 | Stretch protocols (USB, 10BASE-T) | `usb_data_tx.s`, `docs/isa.md` §3.14 | **USB low-speed framing done**: NRZI + stuffing, differential J/K, SE0, CRC-16, dithered to 1.506 Mbit/s; 10BASE-T not attempted |
 | FPGA board run | no hardware available | **honest gap** (mapping, PnR, and timing verified instead) |
-| Optional demo video | [Five simulated protocol and capture traces](demo.mp4) | **available** |
+| Optional demo video | [Nine-scene trace GIF](images/demo.gif) and [five-scene video](demo.mp4) | **available** |
 | Competition submission form | Jane Street, closer to 2027-01-18 | **external** |
 
 ## Remaining before submission
@@ -65,17 +65,12 @@ The two engineering items that were on this list are done:
   RET, the PC equals the slot the pointer popped. With the 8-bit PC and
   16-entry stack the comparison is the whole byte, not a truncated 7-bit value.
 
-If there is one more push before January, the remaining high-value addition is
-a short capture/replay demo video — the cheapest way to make the chip legible
-to a human judge.
-
 ## Claims to keep honest
 
 - LibreLane maps 430,392 µm² with integrated gates. The 526,653 µm² figure
   is the standalone ungated synthesis estimate for the same design
   (256-word program, 128-byte data, 16-entry stack, capture trigger); the
-  hardened numbers are 469,393 µm² of placed cells in a 1,208,170 µm² core,
-  from the signed-off 8×4 run, which predates those blocks.
+  corrected layout places 519,838 µm² of cells in a 1,208,170 µm² core.
 - The SPI target covers modes 0–3 as four firmware images; the controller uses two.
 - The 48 MHz build failed slow-corner setup. The declared clock is 32 MHz, and
   the earlier 128-word build passed post-route timing with +8.90 ns of slow-corner slack.

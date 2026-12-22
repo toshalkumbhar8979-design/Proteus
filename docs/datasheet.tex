@@ -2,7 +2,7 @@
 % Build: tectonic -X compile docs/datasheet.tex --outdir docs
 %        (or: pdflatex docs/datasheet.tex, run twice)
 %
-% Numbers are the 8x4 signoff from run 43957356626, commit 18f08e0.
+% Local CMOS5L post-route results for the 8x4 ISA 1.2 build.
 % If a number changes in docs/verification.md it must change here too.
 
 \documentclass[10pt,a4paper]{article}
@@ -74,17 +74,16 @@
 \texttt{tt\_um\_proteus} & IHP SG13CMOS5L, 130\,nm & 8 \(\times\) 4 tiles & rev.\ 1.2, 2026-12-21\\
 \midrule
 \textbf{Clock} & \textbf{Power, typical} & \textbf{Die} & \textbf{Status}\\
-32\,MHz, single domain & 8.71\,mW at 32\,MHz & 1,724.16 \(\times\) 710.64\,\um & \textbf{Silicon not fabricated}\\
+32\,MHz, single domain & 1.825\,mW at 32\,MHz & 1,724.16 \(\times\) 710.64\,\um & \textbf{Silicon not fabricated}\\
 \bottomrule
 \end{tabularx}
 \end{center}
 
 \vspace{2pt}
-{\footnotesize\itshape Timing, power and DRC/LVS come from the signed-off netlist
-of run \texttt{43957356626}, commit \texttt{18f08e0}; that netlist predates the
-256-word memory, 128-byte data memory, 16-entry stack and capture trigger. The
-first 8 \(\times\) 4 attempt placed 880,759\,\umsq{} (72.9\,\%) and failed detailed
-routing. The latest hosted retry timed out. Nothing here has been measured on a die.}
+{\footnotesize\itshape Local 8 \(\times\) 4 results include the 256-word program store,
+128-byte data memory, 16-entry stack and autonomous event scheduler.
+The slow corner has +0.8234\,ns setup slack. Minimum hold slack is +0.0565\,ns.
+See the electrical warnings in the limitations section.}
 
 % ------------------------------------------------------------------ section 1
 \section{Description}
@@ -104,7 +103,7 @@ in simulation.
 
 LibreLane maps to 430,392\,\umsq{} with integrated clock gates. The current
 design retains 256 words of program memory, 128 bytes of data, the deeper
-stack and the capture trigger. Post-route signoff is pending.
+stack and the capture trigger. Placed cells use 43.03\,\% of the core.
 
 \textbf{One image runs at a time.} There is one program counter and program
 memory holds one image, so the part is a UART or an SPI controller or an I2C
@@ -204,16 +203,16 @@ requirement of its own. Consult the carrier pinout for rail voltages.
 \toprule
 \textbf{Parameter} & \textbf{Condition} & \textbf{Value}\\
 \midrule
-Total power, typical & \texttt{typ\_1p20V\_25C}, 32\,MHz & \textbf{8.71\,mW}\\
-\quad internal & & 7.27\,mW\\
-\quad switching & & 1.38\,mW\\
-\quad leakage & & 0.05\,mW\\
+Total power, typical & \texttt{typ\_1p20V\_25C}, 32\,MHz & \textbf{1.825\,mW}\\
+\quad internal & & 1.060\,mW\\
+\quad switching & & 0.758\,mW\\
+\quad leakage & & 0.0069\,mW\\
 \bottomrule
 \end{tabularx}
 \end{center}
 
 Power scales with clock frequency and with how hard firmware drives the pins.
-8.71\,mW is the placer/STA estimate at the declared clock, not a worst case.
+1.825\,mW is the typical OpenSTA estimate. Actual activity depends on firmware.
 
 \subsection{Area and die}
 
@@ -228,11 +227,11 @@ Die area & 1,225,260\,\umsq\\
 Core area & 1,208,170\,\umsq\\
 Mapped (LibreLane) & 430,392\,\umsq\\
 Ungated estimate & 526,653\,\umsq\\
-Placed (last run) & 469,393\,\umsq\\
-\quad utilisation & 38.9\,\%\\
+Placed (last run) & 519,838\,\umsq\\
+\quad utilisation & 43.03\,\%\\
 First placement & 880,759\,\umsq{} (72.9\,\%)\\
-Std cells (last run) & 28,191\\
-Seq cells (last run) & 3,734\\
+Std cells (last run) & 22,308\\
+Seq cells (last run) & 6,751\\
 DRC / LVS / antenna & 0 / 0 / 0\\
 \bottomrule
 \end{tabular}
@@ -240,12 +239,12 @@ DRC / LVS / antenna & 0 / 0 / 0\\
 \begin{minipage}[c]{0.50\linewidth}
 \centering
 \includegraphics[width=\linewidth]{images/die.png}\\
-{\footnotesize\itshape Layout rendered from the submitted GDS, 1.72 \(\times\) 0.71\,mm.}
+{\footnotesize\itshape Layout rendered from the local GDS, 1.72 \(\times\) 0.71\,mm.}
 \end{minipage}
 
-{\footnotesize\itshape ``Current'' is the 256 \(\times\) 16 program, 128 \(\times\) 8
-data, 16-entry stack and capture trigger; the last hardened run predates those
-blocks. All timing slack below refers to the earlier hardened revision.}
+{\footnotesize\itshape Timing includes extracted wiring capacitance and resistance on
+the complete ISA 1.2 design. The single protection diode added after detailed
+routing connects to an existing Metal2 wire.}
 
 % ------------------------------------------------------------------ section 5
 \section{AC characteristics}
@@ -255,12 +254,12 @@ blocks. All timing slack below refers to the earlier hardened revision.}
 \toprule
 \textbf{Parameter} & \textbf{Symbol} & \textbf{Value}\\
 \midrule
-Clock frequency & $f_{\mathrm{clk}}$ & \textbf{32\,MHz} maximum\\
+Clock frequency & $f_{\mathrm{clk}}$ & \textbf{32\,MHz} target\\
 Clock period & $t_{\mathrm{clk}}$ & 31.25\,ns\\
-Setup slack, slow corner 1p08V/125\degC & & \textbf{+8.895\,ns}, 0 violators\\
-Setup slack, typical 1p20V/25\degC & & +14.595\,ns, 0 violators\\
-Setup slack, fast 1p32V/\(-40\)\degC & & +18.071\,ns, 0 violators\\
-Hold slack, slow / typ / fast & & +0.654 / +0.313 / +0.108\,ns\\
+Setup slack, slow corner 1p08V/125\degC & & \textbf{+0.8234\,ns}, 0 violators\\
+Setup slack, typical 1p20V/25\degC & & +12.6381\,ns, 0 violators\\
+Setup slack, fast 1p32V/\(-40\)\degC & & +18.8878\,ns, 0 violators\\
+Hold slack, slow / typ / fast & & +0.5350 / +0.2300 / +0.0565\,ns\\
 Loader clock & $f_{\mathrm{SCK}}$ & $\le f_{\mathrm{clk}}/4$ = 8\,MHz\\
 Reset pulse & $t_{\mathrm{rst}}$ & $\ge$ 1 clock, active low\\
 \bottomrule
@@ -394,18 +393,11 @@ Logic analyser & \texttt{capture\_demo.s} & every clock & 32 entries, FIFO or ro
 \section{Errata and limitations}
 
 \begin{enumerate}
-  \item \textbf{No current GDS for this RTL.} The hardened numbers are from
-        commit \texttt{18f08e0}, run 43957356626. The 256-word/128-byte/16-stack
-        build placed 880,759\,\umsq{} (72.9\,\%), Metal3 reached 113.6\,\% in
-        global routing, and detailed routing failed on
-        \texttt{clknet\_leaf\_515\_clk}. Run 48383241369 timed out. Current
-        timing, power and DRC reports are pending.
   \item \textbf{No silicon.} Every number is from static timing, power and
         DRC/LVS on the hardened netlist. Nothing has been measured on a die.
-  \item \textbf{Three classes of flow warning} at the slow corner: 41 max-slew
-        and 2 max-cap reports, 293 max-fanout reports across corners, and one
-        non-critical disconnected pin. None is a setup or hold violation; the
-        flow error count is 0.
+  \item \textbf{Electrical warnings.} OpenROAD reports 1,903 slew, 93 capacitance
+        and 82 fanout violations, plus one noncritical disconnected input
+        (\texttt{ena}). Review these margins before fabrication.
   \item \textbf{SPI target modes 0--3 are four firmware images.} There is no
         hardware SPI block; CPOL and CPHA are image choices, not runtime
         configuration.

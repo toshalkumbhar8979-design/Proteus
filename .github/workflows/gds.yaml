@@ -3,45 +3,108 @@ name: gds
 on:
   push:
   workflow_dispatch:
+    inputs:
+      upstream:
+        description: Run the unmodified Tiny Tapeout action instead of staged LibreLane
+        type: boolean
+        default: false
 
 jobs:
   gds:
     runs-on: ubuntu-24.04
+    timeout-minutes: 360
     steps:
-      - name: checkout repo
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
           submodules: recursive
-
-      - name: Build GDS
+      - name: Build GDS with the upstream flow
+        if: inputs.upstream
         uses: TinyTapeout/tt-gds-action@ttihp27a
         with:
-          pdk: ihp-sg13cmos5l # or ihp-sg13g2
+          pdk: ihp-sg13cmos5l
+
+      - name: Check out the CMOS5L process
+        if: ${{ !inputs.upstream }}
+        uses: actions/checkout@v6
+        with:
+          repository: IHP-GmbH/IHP-Open-PDK
+          ref: 2bbec755dc67ca3db0261c3d6163e15735d66710
+          path: build/pdk
+          sparse-checkout: |
+            ihp-sg13cmos5l
+            ihp-sg13g2
+      - name: Check out the Tiny Tapeout template
+        if: ${{ !inputs.upstream }}
+        uses: actions/checkout@v6
+        with:
+          repository: TinyTapeout/tt-support-tools
+          ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
+          path: build/template
+          sparse-checkout: tech/ihp-sg13cmos5l/def
+      - name: Build from RTL through extraction, timing, DRC and LVS
+        if: ${{ !inputs.upstream }}
+        run: |
+          # Limit console volume only. Preserve the complete tool output as an artifact.
+          set -eo pipefail
+          mkdir -p tt
+          docker run --rm --network none -v "$PWD:/work" -w /work \
+            -v "$PWD/build/template:/work/tt:ro" -v "$PWD/build/pdk:/pdk:ro" \
+            ghcr.io/librelane/librelane:3.1.0rc1 python3 -u scripts/harden.py 2>&1 \
+            | tee build/hardening.log \
+            | grep --line-buffered -E 'Running .*(OpenROAD|Magic|Netgen|Checker|Odb|Yosys)|[Ee]rror|WARNING|Completing .*%|Number of violations|[Aa]ntenna|[Ss]lack|[Ff]low complete|[Tt]raceback|[Ee]xception'
+      - name: Preserve full build outputs and reports
+        if: ${{ always() && !inputs.upstream }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: GDS_logs
+          compression-level: 1
+          path: |
+            build/hardening.log
+            src/
+      - name: Include parasitics and full build statistics
+        if: ${{ !inputs.upstream }}
+        run: |
+          mkdir -p tt_submission/stats
+          cp src/runs/signoff/final/spef/*/*.spef src/runs/signoff/resolved.json tt_submission/
+          cp src/runs/placement/*-yosys-synthesis/reports/stat.rpt tt_submission/stats/synthesis-stats.txt
+          cp src/runs/signoff/final/metrics.{csv,json} tt_submission/stats/
+          cat src/runs/signoff/*-openroad-stapostpnr/summary.rpt >> "$GITHUB_STEP_SUMMARY"
+      - name: Package the freshly built GDS
+        if: ${{ !inputs.upstream }}
+        uses: TinyTapeout/tt-gds-action/custom_gds@ttihp27a
+        with:
+          pdk: ihp-sg13cmos5l
+          top_module: tt_um_proteus
+          gds_path: src/runs/signoff/final/gds/tt_um_proteus.gds
+          lef_path: src/runs/signoff/final/lef/tt_um_proteus.lef
+          verilog_path: src/runs/signoff/final/nl/tt_um_proteus.nl.v
 
   precheck:
     needs: gds
     runs-on: ubuntu-24.04
     steps:
-      - name: Run Tiny Tapeout Precheck
-        uses: TinyTapeout/tt-gds-action/precheck@ttihp27a
+      - uses: TinyTapeout/tt-gds-action/precheck@ttihp27a
 
   gl_test:
     needs: gds
     runs-on: ubuntu-24.04
     steps:
-      - name: checkout repo
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
           submodules: recursive
-
-      - name: GL test
+      - name: Upstream gate-level tests
+        if: inputs.upstream
         uses: TinyTapeout/tt-gds-action/gl_test@ttihp27a
+      - name: Gate-level tests with the pinned models
+        if: ${{ !inputs.upstream }}
+        uses: ./.github/actions/submission-tests
 
   viewer:
-    needs: gds
+    needs: [precheck, gl_test]
     runs-on: ubuntu-24.04
     permissions:
-      pages: write # to deploy to Pages
-      id-token: write # to verify the deployment originates from an appropriate source
+      pages: write
+      id-token: write
+      contents: read
     steps:
       - uses: TinyTapeout/tt-gds-action/viewer@ttihp27a

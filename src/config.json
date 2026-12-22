@@ -63,7 +63,14 @@
   "FP_SIZING": "absolute",
 
   "//": "Reserve tracks for detailed routing. Negative adjustments advertised more tracks than exist.",
-  "GRT_LAYER_ADJUSTMENTS": [0, 0.36, 0.10, 0.15, 0],
+  "RT_MIN_LAYER": "Metal1",
+  "RT_CLOCK_MIN_LAYER": "Metal2",
+  "GRT_LAYER_ADJUSTMENTS": [0.60, 0.30, 0.15, 0.15, 0],
+  "DRT_ANTENNA_REPAIR_ITERS": 6,
+
+  "//": "Only rail-only spacers may be added over Metal1 signal routes after detailed routing.",
+  "FILL_CELLS": ["sg13cmos5l_fill_*"],
+  "DECAP_CELLS": [],
   "GRT_OVERFLOW_ITERS": 100,
   "GRT_ALLOW_CONGESTION": 1,
 

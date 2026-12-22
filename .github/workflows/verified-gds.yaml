@@ -1,0 +1,52 @@
+name: Verified local GDS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gds:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Match RTL and extract the checked layout
+        run: |
+          docker run --rm --network none -v "${{ github.workspace }}:/work" -w /work \
+            python:3.13-slim-trixie python scripts/verified_layout.py
+      - name: Package local hardening with Tiny Tapeout
+        uses: TinyTapeout/tt-gds-action/custom_gds@ttihp27a
+        with:
+          pdk: ihp-sg13cmos5l
+          top_module: tt_um_proteus
+          gds_path: build/verified/tt_um_proteus.gds
+          lef_path: build/verified/tt_um_proteus.lef
+          verilog_path: build/verified/tt_um_proteus.v
+
+  precheck:
+    needs: gds
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: TinyTapeout/tt-gds-action/precheck@ttihp27a
+
+  gl_test:
+    needs: gds
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/submission-tests
+        with:
+          archived: 'true'
+
+  viewer:
+    needs: [precheck, gl_test]
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    steps:
+      - uses: TinyTapeout/tt-gds-action/viewer@ttihp27a

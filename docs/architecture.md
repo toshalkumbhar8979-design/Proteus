@@ -289,14 +289,12 @@ with 0.08% error. `i2c_master.s` uses `WAIT 156` for roughly 100 kHz, and
 easy probing; the target role samples on `SCK` and can be sped up by shortening
 the waits.
 
-The local Yosys/ABC area run does not include place-and-route parasitics. The
-Tiny Tapeout GDS action is the authority for the final timing and precheck, and
-the 32 MHz build passed it: slow-corner setup slack is +8.90 ns with 0 violating
-paths, and the signed-off 8×4 netlist uses 469,393 µm² of placed cells in a
-1,208,170 µm² core, 38.9% utilisation. That run predates the 256-word memory,
-the 16-entry stack and the trigger. The standalone ungated estimate is
-526,653 µm². LibreLane with integrated gating maps to 430,392 µm².
-The expanded design needs its own post-route signoff.
+The standalone ungated estimate is 526,653 µm². Integrated clock gates
+bring the mapped design to 430,392 µm². The local 8×4 layout places
+519,838 µm² of standard cells in a 1,208,170 µm² core (43.03%).
+At 32 MHz the worst extracted setup and hold margins are +0.8234 ns
+and +0.0565 ns. See the [verification report](verification.md#4-hardened-build)
+for the outstanding electrical warnings.
 `src/config.json`
 and `info.yaml` declare 31.25 ns / 32 MHz; do not raise the clock without a new
 hardened timing run and a fresh protocol-rate check.

@@ -24,25 +24,23 @@ compiler remains available for editing a recording before replay.
 The test suite also checks UART, SPI and I2C waveforms, exercises the USB
 line coder and CRC helpers, and compares all 136 opcode/subop pairs against
 the instruction-set simulator. Six formal properties cover specific control
-and storage invariants. The expanded design still needs a passing GDS run.
+and storage invariants. The [local layout](hardened/) includes the complete event engine.
 
 ![Proteus-1 architecture showing capture, scheduler and output selection](docs/images/block_diagram.png)
 
 *Capture and replay share the 32-entry table below the core.
 [Architecture](docs/architecture.md) · [Diagram source](docs/figures/block_diagram.tex) · [Vector PDF](docs/images/block_diagram.pdf)*
 
-![Proteus-1 in five scenes: UART, I2C, PS/2, a USB data packet and the capture buffer, each recorded from its cocotb run](docs/images/demo.gif)
+![Nine simulated Proteus-1 traces with a moving clock cursor and decoded pin values](docs/images/demo.gif)
 
-*Recorded from five cocotb runs, not drawn: the first byte of the UART image at 417
-clocks per bit, the I2C controller open-drain with the target's ACK, PS/2 device and
-frame, the USB data packet with its NRZI stream, stuffed zeros and CRC-16, and the
-capture buffer filling in roll mode. Same die in every panel — only the image
-loaded over the loader changes. Rebuild with `python3
-scripts/make_demo_animation.py`; its docstring gives the five dump commands.*
+**Watch the signals.** The first three scenes show autonomous replay, a
+single injected fault and recovery from a missing edge. The next six show
+UART, SPI, I²C, PS/2, a USB DATA0 packet and rolling capture. Each trace
+comes from a passing cocotb test. Playback is slowed for readability. The
+input and replay traces in the first scene are aligned at their first event.
 
-A larger, silent version with title and end cards is
-[`docs/demo.mp4`](docs/demo.mp4) (1320 × 720, 38 s), rendered from the same dumps
-by `python3 scripts/make_demo_video.py`.
+The earlier [five-scene video](docs/demo.mp4) is also available (1320 × 720,
+38 s). Its source is [make_demo_video.py](scripts/make_demo_video.py).
 
 ## Why a protocol CPU?
 
@@ -66,8 +64,10 @@ I2C target, a PS/2 device or host receiver, a JTAG/SWD bit-banger, or a small lo
 
 ## Verified today
 
-Every claim below is reproducible from this repository. The hardened numbers
-come from the passing [GDS run](https://github.com/toshalkumbhar8979-design/Proteus/actions/runs/43957356626).
+The [full build](https://github.com/toshalkumbhar8979-design/Proteus/actions/workflows/gds.yaml) starts from RTL.
+The [fallback](https://github.com/toshalkumbhar8979-design/Proteus/actions/workflows/verified-gds.yaml) checks the source
+and layout hashes before packaging the [locally verified GDS](hardened/).
+Both run Tiny Tapeout precheck and exercise the submitted gate netlist.
 
 | Item | Result |
 |---|---|
@@ -78,29 +78,20 @@ come from the passing [GDS run](https://github.com/toshalkumbhar8979-design/Prot
 | Synthesis | **430,392 µm²** mapped in LibreLane with IHP integrated clock gates. The standalone ungated comparison measured 526,653 µm². See [verification](docs/verification.md#3-synthesis-and-lint). |
 | Latches / multiply / divide | none (`check -assert` passes) |
 | Lint | Verilator reports one unused architectural flag, `N`. |
-| GDS / precheck | **Pending for this RTL.** [Run 48383241369](https://github.com/toshalkumbhar8979-design/Proteus/actions/runs/48383241369) timed out in detailed routing. The last passing design was `18f08e0`. |
-| Post-route timing | **Historical result for `18f08e0` at 32 MHz**: slow-corner setup slack **+8.90 ns**, 0 violating paths, hold positive everywhere |
-| Hardened area | **1,724 × 711 µm** 8×4 die, 469,393 µm² of placed cells (38.9% of a 1,208,170 µm² core), 8.71 mW typical at 32 MHz — last signoff, predating the memory/stack/trigger change; the current RTL's first attempt placed 880,759 µm² (72.9%) and failed detailed routing, so there is no current signoff yet |
-| Gate-level | **36/36 pin-level tests pass** on the current synthesis netlist. Post-route results of 23/23 belong to `18f08e0`. Four white-box checks run at RTL only. |
+| GDS / precheck | Local 8×4 CMOS5L build passed 10/10 Tiny Tapeout prechecks, Magic DRC and LVS. OpenROAD reports zero antenna violations. |
+| Post-route timing | **32 MHz** with **+0.8234 ns** worst setup and **+0.0565 ns** worst hold. See [electrical warnings](docs/verification.md#4-hardened-build) before relying on these margins. |
+| Hardened area | 519,838 µm² of standard cells, **43.03%** of the 1,208,170 µm² core. The 8×4 template measures 1,724.16 × 710.64 µm. |
+| Gate-level | **36/36 pin-level tests pass** on both the synthesis and routed netlists. Four internal state checks run at RTL only. |
 | Formal | **6 invariants proved** with yosys SAT, bounded and by induction (PC freeze, timer monotonicity, FIFO bound, loader frame isolation, idle outputs, CALL/RET return stack) |
 | FPGA portability | ECP5 25k, 4,492 combinational cells, 2,015 flip-flops, **49.83 MHz** routed estimate against a 32 MHz target. No board run. |
 
 ## The layout
 
-![Proteus-1 layout rendered from the earlier 8×4 GDS with KLayout: standard-cell
-rows under Metal1 to Metal4, with the Metal4 power straps running the full
-height of the die](docs/images/die.png)
+![Routed Proteus-1 core showing four metal layers and vertical power straps](docs/images/die.png)
 
-*Rendered by KLayout 0.30 from `tt_um_proteus.gds` in the `tt_submission`
-artifact of the signed-off 8×4 run (commit `18f08e0`), 1800 px across the
-1.72 × 0.71 mm allocation. The dense field is standard-cell logic under
-Metal1–Metal3, the dark vertical bars are the Metal4 power straps, and the
-pale margins are fill cells: 469,393 µm² of logic in a 1,208,170 µm² core,
-38.9% full, which is why the right-hand end of the core is empty rather than
-cropped. The earlier GDS carries the design only — 28,191 standard cells
-plus fill, no pad instances — so this is the design area, not the assembled
-chip. Rebuild with `make die` after
-`gh run download 43957356626 -n tt_submission -D build/sub`.*
+*KLayout rendering of the [8×4 GDS](hardened/). Metal1 through Metal3 show
+local wiring. The dark vertical bars on Metal4 carry power. This view
+covers the user macro. The carrier and pad ring are outside its boundary.*
 
 ## One core, every protocol
 
@@ -264,7 +255,10 @@ cd test && python3 -m pip install -r requirements.txt && make -B && cd ..
 PDK_ROOT=$HOME/pdk/IHP-Open-PDK ./scripts/synth_area.sh
 
 # 5. Regenerate the block diagram and the demonstration animation.
-make figures && python3 scripts/make_demo_animation.py
+make figures
+docker build -t proteus-test:local -f test/Dockerfile test
+docker build -t proteus-demo:local -f scripts/Demo.Dockerfile scripts
+docker run --rm --network none -v "${PWD}:/work" proteus-demo:local
 ```
 
 ### Writing your own program
@@ -310,22 +304,14 @@ The RTL, assembler, ISS, and tests are complete for the competition baseline.
 The program memory is 256 words, doubled from the 128-word build that was the
 right answer at 6×4. The USB demo alone is 116 instructions. With the larger memories and
 shared clock enables, LibreLane maps the full design to 430,392 µm².
-The pin-level regression exercises the integrated clock gates on the
-synthesis netlist.
-There is no SRAM macro, no interrupt controller, and no data-memory readback
-command. The first hardened run passed DRC, LVS, and antenna checks but missed
-post-route setup at 48 MHz; the design was retimed to 32 MHz and the rerun
-**passed**, with +8.90 ns of slow-corner setup slack and zero violating paths.
-That result predates the larger memories. The last two hosted routing attempts
-hit six hours. Current timing and area signoff remain open. See
-[`docs/verification.md`](docs/verification.md) for the exact numbers and the
-honest list of unproven items, and the
-[submission checklist](docs/submission-checklist.md#bottom-line) for what is
-still open.
+The 32 MHz clock leaves a small positive hold margin after routing.
+The [verification report](docs/verification.md#4-hardened-build) lists the
+remaining electrical warnings. There is no SRAM macro, interrupt controller
+or data-memory readback command.
 
-**Submission is pending.** The expanded design still needs a passing Tiny
-Tapeout GDS run and precheck. The [capture and replay demo](docs/replay.md)
-can be reproduced today in Docker.
+**Submission is pending.** Check the [submission checklist](docs/submission-checklist.md)
+and the Actions results for the chosen revision before submitting. The
+[capture and replay demo](docs/replay.md) runs in Docker.
 
 ## Competition context
 

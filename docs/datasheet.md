@@ -6,11 +6,11 @@
 | Process | IHP SG13CMOS5L, 130 nm BiCMOS, 5 metal layers, via Tiny Tapeout |
 | Allocation | 8 × 4 tiles; die 1,724.16 × 710.64 µm (1,225,260 µm²) |
 | Clock | **32 MHz** (31.25 ns), single clock domain, fully static |
-| Core logic | **430,392 µm²** in LibreLane with shared clock gates. The last hardened netlist placed 469,393 µm² (38.9% of a 1,208,170 µm² core) and predates this RTL. The first 8 × 4 attempt placed 880,759 µm² (72.9%) and failed detailed routing |
-| Power | **8.71 mW** typical at 32 MHz, 25 °C (last hardened netlist) |
+| Core logic | **430,392 µm²** in LibreLane with shared clock gates. The routed design uses 519,838 µm² (43.03% of the 1,208,170 µm² core) |
+| Power | **1.825 mW** typical at 32 MHz, 25 °C (last hardened netlist) |
 | Pins | 24 digital I/O: 8 in, 8 out, 8 bidirectional with per-bit enable and open-drain |
 | Program store | 256 × 16 bit, host-loaded, volatile |
-| Status | **Silicon not fabricated.** Timing/power are from run 43957356626. Current signoff is pending after run 48383241369 reached the six-hour routing limit. |
+| Status | **Silicon not fabricated.** [Local layout](../hardened/) checked at 32 MHz. See [verification](verification.md#4-hardened-build) for electrical warnings. |
 | License | MIT |
 
 ---
@@ -29,13 +29,9 @@ Every ordinary instruction retires in one clock. In the UART transmit loop,
 data bit. At 32 MHz this is within 0.08% of 76.8 kbaud. The same cycle counts
 let firmware reproduce a captured waveform in simulation.
 
-The standalone ungated estimate is 52.6% of nominal 8 × 4 area. The
-first attempt placed 880,759 µm², 72.9% of the core, after timing repair added
-buffers; that left too little Metal3 capacity, global routing finished at 113.6%
-usage on that layer, and detailed routing stopped on an unconnected clock-leaf
-guide. The previous hosted retry timed out during detailed routing. The
-previous 128-word build placed 38.9%; the extra area carries memory, the deeper
-stack and the capture trigger rather than fill.
+The 8 × 4 layout uses integrated clock gates for storage and allows short
+signal connections on Metal1. Clock routes start on Metal2. The final
+antenna repair connects a diode to an existing Metal2 segment.
 
 **One image runs at a time.** There is one program counter and program memory
 holds one image, so the chip is a UART or an SPI controller or an I2C target,
@@ -110,13 +106,13 @@ carrier pinout for rail voltages.
 
 | Parameter | Condition | Value |
 |---|---|---|
-| Total power, typical | `typ_1p20V_25C`, 32 MHz | **8.71 mW** |
-| — internal | | 7.27 mW |
-| — switching | | 1.38 mW |
-| — leakage | | 0.05 mW |
+| Total power, typical | `typ_1p20V_25C`, 32 MHz | **1.825 mW** |
+| — internal | | 1.060 mW |
+| — switching | | 0.758 mW |
+| — leakage | | 0.0069 mW |
 
 Power scales with clock frequency and with how hard the firmware drives pins;
-8.71 mW is the placer/STA estimate at the declared clock, not a worst case.
+1.825 mW is the typical OpenSTA estimate. Actual activity depends on firmware.
 
 ### 4.2 Area
 
@@ -126,8 +122,8 @@ Power scales with clock frequency and with how hard the firmware drives pins;
 | Core | 1,208,170 µm² |
 | Mapped cells, LibreLane | 430,392 µm² with integrated clock gates |
 | Standalone ungated comparison | 526,653 µm² (52.6% of nominal 8 × 4) |
-| Placed standard cells, last hardened run | 469,393 µm² (38.9% core) |
-| Standard-cell instances, last hardened run | 28,191 (3,734 sequential) |
+| Placed standard cells, last hardened run | 519,838 µm² (43.03% core) |
+| Standard-cell instances, last hardened run | 22,308 (6,751 sequential) |
 | Placed, first 8 × 4 attempt | 880,759 µm² (72.9% core); failed detailed routing |
 | DRC / LVS / antenna, last hardened run | 0 / 0 / 0 |
 
@@ -135,17 +131,16 @@ Power scales with clock frequency and with how hard the firmware drives pins;
 
 | Parameter | Symbol | Value |
 |---|---|---|
-| Clock frequency | `f_clk` | **32 MHz** max |
+| Clock frequency | `f_clk` | **32 MHz** target |
 | Clock period | `t_clk` | 31.25 ns |
-| Setup slack, slow `1p08V/125C` | | **+8.895 ns**, 0 violators |
-| Setup slack, typical / fast | | +14.595 / +18.071 ns |
-| Hold slack, slow / typ / fast | | +0.654 / +0.313 / +0.108 ns |
+| Setup slack, slow `1p08V/125C` | | **+0.8234 ns**, 0 violators |
+| Setup slack, typical / fast | | +12.6381 / +18.8878 ns |
+| Hold slack, slow / typ / fast | | +0.5350 / +0.2300 / +0.0565 ns |
 | Loader SCK | `f_SCK` | ≤ `f_clk` / 4 = 8 MHz |
 | Reset | `t_rst` | ≥ 1 clock, active low |
 
-The design is static. The 32 MHz target applies to the ASIC. All timing
-slack above refers to the earlier hardened revision. See the
-[verification report](verification.md) for separate FPGA results.
+The 32 MHz target applies to the ASIC. Timing uses extracted parasitics
+for the expanded design. See the [verification report](verification.md) for separate FPGA results.
 
 ## 6. Memory and register map
 
@@ -233,18 +228,11 @@ Rates are for the 32 MHz clock and are set by firmware, not by fixed dividers.
 
 ## 10. Errata and limitations
 
-1. **No current GDS for this RTL.** The hardened numbers in this datasheet are
-   from commit `18f08e0`, run 43957356626. The 256-word/128-byte/16-stack build
-   placed 880,759 µm² (72.9%), Metal3 reached 113.6% in global routing, and
-   detailed routing failed on `clknet_leaf_515_clk`. Run 48383241369 timed out.
-   The current revision needs its own timing, power and DRC reports.
 1. **No silicon.** Every number here is from static timing, power and DRC/LVS on
    the hardened netlist. Nothing on this part has been measured on a die.
-2. **The submitter's cached GDS has three flow warnings** at the slow corner —
-   41 max-slew and 2 max-cap reports, 293 max-fanout reports across corners, and
-   one non-critical disconnected pin. None is a setup or hold violation and the
-   flow error count is 0; they are listed in `docs/verification.md` rather than
-   suppressed.
+2. **Electrical warnings.** OpenROAD reports 1,903 slew, 93 capacitance and
+   82 fanout violations, plus one noncritical disconnected input (`ena`).
+   Worst hold slack is +0.0565 ns. Review these margins before fabrication.
 3. **SPI target modes 0–3 are four firmware images.** There is no hardware SPI
    block; CPOL and CPHA are image choices, not runtime configuration.
 4. **PS/2 has no scan-code table or inhibit handling.** Both frame directions
