@@ -1,0 +1,57 @@
+{
+  "sources": {
+    "info.yaml": "d0f3375aaf39542cf5ce846c09729ab6b5aa063cea40fb6a2d5bcde222bdbce3",
+    "physical/proteus_prog_ram.v": "2461ada498680e042b6502fa855acbd88da6711dc74e45771de130c510f104d5",
+    "scripts/align.tcl": "c1f2e61324437e635b7ccc39705c8af11cdd433c13f1de10783781d3177b1a8d",
+    "scripts/audit_clock.py": "4a44e0e6f6a8057ecf827676473e860f778fd40b75fa0869dc3d0ec4d5397c46",
+    "scripts/closure.py": "489fa07466c086b647c1925632560d7697e3467a023e4b8973a7067c43f9fac5",
+    "scripts/data_repair.py": "6067af5e7829da931489ecfb9ddfae41f39a9a66f47b48eb11c1d533d1872eda",
+    "scripts/data_repair.tcl": "7b9272a6f3eb4b543f058d5d6875754ecd2609b1500e4a7c402bf246ab801785",
+    "scripts/diode.tcl": "f20fd335d8ea4732a6a77534450c9952261d0b7063dc7e4b548c9c880b313ee5",
+    "scripts/harden.py": "73206b73c45120032928b548d9a3211968cf39a41430e8325b124ae6d40d9a0e",
+    "scripts/prove_memory.py": "5c56d73020703a6a1ed92c8fcafa655677bad5e8f7c89b1ce8f10b8f5a358459",
+    "src/config.json": "232783c3fca5b038eb35861ec1833d106a8d7e274d5d071f07fbd0bda21f1707",
+    "src/proteus_capture.v": "733fbb30b6a15c9237a676c52281cfe1b829def2acb5b23d5f44f78db981c0da",
+    "src/proteus_core.v": "4d07e73c1a5a26ed5213d5e34289e90fab8226e8558c1ce6ae7b6c2494afd382",
+    "src/proteus_data_ram.v": "0617e023863c073c4d68393cd686a4b4a45aa83a2c6aabf52d5ff34f20e02d98",
+    "src/proteus_loader.v": "f9081349585e9c85260ad859bbac6c6acd0a187139c49c2d12da0a0328b33292",
+    "src/proteus_prog_ram.v": "2cfb43956c8b8d227c84226163f63bd2916c2cbf69d3dd52183ba50f79763024",
+    "src/tt_um_proteus.v": "2a0a3d3128779ffca38c47c977f6c02ada0d0fd1eb2d2f330c601cf481267c42"
+  },
+  "files": {
+    "tt_um_proteus.gds": "e62ce2bdc591e7f33e2e4c259824da1ec64b384ff741c7077fac943f6dd496ab",
+    "tt_um_proteus.lef": "263a738858ef6c926ef7b17e7cc10b0dac0a0be04e776bc77c2914bcd03f2727",
+    "tt_um_proteus.v": "17652dfd8670eff78821a882e539939ab1d7aeb1ae3c4d616fdb84fc69f437ae"
+  },
+  "checks": {
+    "route__drc_errors": 0,
+    "route__antenna_violation__count": 0,
+    "antenna__violating__nets": 0,
+    "antenna__violating__pins": 0,
+    "design__critical_disconnected_pin__count": 0,
+    "design__lvs_error__count": 0,
+    "magic__drc_error__count": 0,
+    "timing__hold_vio__count": 0,
+    "timing__setup_vio__count": 0,
+    "timing__hold__ws": 0.07739292759047513,
+    "timing__setup__ws": 7.017510327017312,
+    "design__instance__area__stdcell": 523055,
+    "design__instance__utilization": 0.432931,
+    "design__max_cap_violation__count": 0,
+    "design__max_slew_violation__count": 0,
+    "design__max_fanout_violation__count": 0,
+    "design__disconnected_pin__count": 1,
+    "ir__drop__worst": 9.29e-05,
+    "precheck_passes": 10,
+    "gate_test_passes": 36
+  },
+  "reports": {
+    "antenna_summary.rpt": "bd4c6489f063ba0e337ce9356da7a70bf063e08c5713b64eac28b6f9cd496d6a",
+    "drc.magic.rpt": "36987936fdcd8187e912d8fc156070c942c7b67d1e9e8fd86b2a1dc369de6156",
+    "lvs.netgen.rpt": "f7694569fa7a6a7c18d57c34e47ae835ef1a8ea8633f4a9d6210de675698fd61",
+    "timing.rpt": "dcc3f3aface5f521d059e3000e7b2066be2233f21a6300ea1c525bcd292245b3",
+    "clock-paths.json": "eb0485ea10bcede5d919852770e87108c2d2c95fa5a794ba95945f1e6841e2f8",
+    "gates.xml": "55084c84487c50807d21ac3f03c3a7dd0e6adcd7da9abc7ebe55a6372da27fb6",
+    "precheck.xml": "d1f460543625511397bbd427a0f3cefed647121bd0ea04e9c9e6126c6b8f1b38"
+  }
+}

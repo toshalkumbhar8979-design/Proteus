@@ -51,10 +51,14 @@ and replay at their first events.
 ## Verification results
 
 The [full build](https://github.com/toshalkumbhar8979-design/Proteus/actions/workflows/gds.yaml) starts from RTL.
+It proves that the [banked program memory](physical/proteus_prog_ram.v) matches the
+original 256 × 16 array, then checks each flip-flop and clock-gate path against
+the output of clock-tree synthesis (CTS). [Build checks](docs/verification.md#32-mhz-build-checks)
+
 The [fallback](https://github.com/toshalkumbhar8979-design/Proteus/actions/workflows/verified-gds.yaml) checks the source
 and layout hashes before packaging the [locally verified GDS](hardened/).
 Both workflows run Tiny Tapeout precheck and exercise the submitted gate netlist.
-The figures below describe the local build. GitHub runtime is reported separately
+The results below come from the [banked 8×4 layout](hardened/closed/manifest.json). The original [flat layout](hardened/manifest.json) remains available. See hosted runtime
 in the [full build history](https://github.com/toshalkumbhar8979-design/Proteus/actions/workflows/gds.yaml).
 
 | Item | Result |
@@ -63,32 +67,32 @@ in the [full build history](https://github.com/toshalkumbhar8979-design/Proteus/
 | Cocotb tests | **40/40 passed** across the loader, CPU, memory, timing, protocols, capture, replay and fault injection. [Test-by-test coverage](docs/verification.md) |
 | RTL vs ISS | all 136 opcode/subop encodings executed in lock-step, plus 1,000 randomized cycles; every architecturally visible register compared |
 | Assembler/ISS tests | **14/14 pass** |
-| Synthesis | **430,392 µm²** mapped in LibreLane with IHP integrated clock gates. The standalone ungated comparison measured 526,653 µm². See [verification](docs/verification.md#3-synthesis-and-lint). |
+| Synthesis | **429,556 µm²** mapped in LibreLane with IHP integrated clock gates. The standalone ungated comparison measured 526,653 µm². See [verification](docs/verification.md#3-synthesis-and-lint). |
 | Latches / multiply / divide | none (`check -assert` passes) |
 | Lint | Verilator reports one unused architectural flag, `N`. |
 | GDS / precheck | Local 8×4 CMOS5L build passed 10/10 Tiny Tapeout prechecks, Magic DRC and LVS. OpenROAD reports zero antenna violations. |
-| Post-route timing | **32 MHz** with **+0.8234 ns** worst setup and **+0.0565 ns** worst hold. See [electrical warnings](docs/verification.md#4-hardened-build) before relying on these margins. |
-| Hardened area | 519,838 µm² of standard cells, **43.03%** of the 1,208,170 µm² core. The 8×4 template measures 1,724.16 × 710.64 µm. |
+| Post-route timing | **32 MHz** with **+7.0175 ns** worst setup and **+0.0774 ns** worst hold. All three corners have [zero slew, capacitance and fanout violations](docs/verification.md#4-hardened-build). |
+| Hardened area | 523,055 µm² of standard cells, **43.29%** of the 1,208,170 µm² core. The 8×4 template measures 1,724.16 × 710.64 µm. |
 | Gate-level | **36/36 pin-level tests pass** on both the synthesis and routed netlists. Four internal state checks run at RTL only. |
 | Formal | **6 invariants proved** with yosys SAT, bounded and by induction (PC freeze, timer monotonicity, FIFO bound, loader frame isolation, idle outputs, CALL/RET return stack) |
 | FPGA portability | ECP5 25k, 4,492 combinational cells, 2,015 flip-flops, **49.83 MHz** routed estimate against a 32 MHz target. No board run. |
 
 ## The layout
 
-[![Routed 8×4 Proteus-1 macro with local metal wiring and vertical power straps](https://raw.githubusercontent.com/toshalkumbhar8979-design/Proteus/b3992e31e679605d069e0b34e2e883c34874853b/docs/images/die.png)](https://raw.githubusercontent.com/toshalkumbhar8979-design/Proteus/b3992e31e679605d069e0b34e2e883c34874853b/docs/images/die.png)
+[![Routed 8×4 Proteus-1 macro with local metal wiring and vertical power straps](docs/images/die.png)](docs/images/die.png)
 
-[Full-resolution die image](https://raw.githubusercontent.com/toshalkumbhar8979-design/Proteus/b3992e31e679605d069e0b34e2e883c34874853b/docs/images/die.png) · [GDS, LEF and netlist](hardened/) · [Timing](hardened/reports/timing.rpt) · [DRC](hardened/reports/drc.magic.rpt) · [LVS](hardened/reports/lvs.netgen.rpt)
+[Full-resolution die image](docs/images/die.png) · [GDS, LEF and netlist](hardened/closed/) · [Timing](hardened/closed/reports/timing.rpt) · [DRC](hardened/closed/reports/drc.magic.rpt) · [LVS](hardened/closed/reports/lvs.netgen.rpt)
 
-KLayout shows the four routing layers of the 8×4 user macro. The dark vertical
+KLayout shows the four routing layers of the archived 8×4 macro. The dark vertical
 bars on Metal4 carry power. The carrier and pad ring sit outside this boundary.
-Standard cells occupy **43.03% of the core** before fill. The remaining space
+Standard cells occupy **43.29% of the core** before fill. The remaining space
 is spread across the rows and helps the router reach individual pins.
 
-The [antenna repair](scripts/diode.tcl) connects one diode to an existing
-Metal2 route. The final layout passed antenna, DRC and LVS checks.
-OpenROAD still flags **1,903 slew, 93 capacitance and 82 fanout violations**.
-The smallest hold margin is 56.5 ps. Review these [electrical limits](docs/verification.md#4-hardened-build)
-before fabrication.
+The [clock-path comparison](hardened/closed/reports/clock-paths.json) checks
+6,751 flip-flops and 465 integrated clock gates. Every path from the clock pin
+kept the same buffers and gates from CTS through final routing. The
+[verification report](docs/verification.md#4-hardened-build) explains the data
+path repairs and the 77.4 ps minimum hold margin.
 
 ## Protocol and timing tests
 

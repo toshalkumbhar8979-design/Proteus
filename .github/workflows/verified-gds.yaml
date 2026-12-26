@@ -4,6 +4,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      layout:
+        description: Choose a verified layout
+        type: choice
+        options: [closed, baseline]
+        default: closed
+
+env:
+  PROTEUS_LAYOUT: ${{ inputs.layout || 'closed' }}
 
 permissions:
   contents: read
@@ -16,7 +25,7 @@ jobs:
       - name: Match RTL and extract the checked layout
         run: |
           docker run --rm --network none -v "${{ github.workspace }}:/work" -w /work \
-            python:3.13-slim-trixie python scripts/verified_layout.py
+            python:3.13-slim-trixie python scripts/verified_layout.py --layout "$PROTEUS_LAYOUT"
       - name: Package local hardening with Tiny Tapeout
         uses: TinyTapeout/tt-gds-action/custom_gds@ttihp27a
         with:

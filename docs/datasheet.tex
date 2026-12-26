@@ -38,7 +38,7 @@
 \renewcommand{\headrulewidth}{0.4pt}
 \renewcommand{\footrulewidth}{0.4pt}
 \fancyhead[L]{\color{proteus}\textbf{PROTEUS-1}\;\textcolor{rule}{|}\;Field-reprogrammable protocol engine}
-\fancyhead[R]{\textcolor{rule}{Datasheet}\;rev.\ 1.2\;\textcolor{rule}{|}\;2026-12-21}
+\fancyhead[R]{\textcolor{rule}{Datasheet}\;rev.\ 1.2a\;\textcolor{rule}{|}\;2026-12-26}
 \fancyfoot[L]{\footnotesize\texttt{tt\_um\_proteus}\;\textcolor{rule}{|}\;IHP SG13CMOS5L\;\textcolor{rule}{|}\;32\,MHz}
 \fancyfoot[R]{\footnotesize page \thepage\ of \pageref{LastPage}}
 
@@ -71,10 +71,10 @@
 \begin{tabularx}{\linewidth}{@{}L{0.235\linewidth}L{0.235\linewidth}L{0.235\linewidth}X@{}}
 \toprule
 \textbf{Part number} & \textbf{Process} & \textbf{Allocation} & \textbf{Revision}\\
-\texttt{tt\_um\_proteus} & IHP SG13CMOS5L, 130\,nm & 8 \(\times\) 4 tiles & rev.\ 1.2, 2026-12-21\\
+\texttt{tt\_um\_proteus} & IHP SG13CMOS5L, 130\,nm & 8 \(\times\) 4 tiles & rev.\ 1.2a, 2026-12-26\\
 \midrule
 \textbf{Clock} & \textbf{Power, typical} & \textbf{Die} & \textbf{Status}\\
-32\,MHz, single domain & 1.825\,mW at 32\,MHz & 1,724.16 \(\times\) 710.64\,\um & \textbf{Silicon not fabricated}\\
+32\,MHz, single domain & 1.811\,mW at 32\,MHz & 1,724.16 \(\times\) 710.64\,\um & \textbf{Silicon not fabricated}\\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -82,8 +82,8 @@
 \vspace{2pt}
 {\footnotesize\itshape Local 8 \(\times\) 4 results include the 256-word program store,
 128-byte data memory, 16-entry stack and autonomous event scheduler.
-The slow corner has +0.8234\,ns setup slack. Minimum hold slack is +0.0565\,ns.
-See the electrical warnings in the limitations section.}
+The slow corner has +7.0175\,ns setup slack. Minimum hold slack is +0.0774\,ns.
+Slew, load and fanout checks pass at all three corners.}
 
 % ------------------------------------------------------------------ section 1
 \section{Description}
@@ -101,9 +101,9 @@ That determinism is the product. It is what lets bit-banged firmware reach
 76.8\,kbaud with 0.08\,\% error, and what makes a captured waveform reproducible
 in simulation.
 
-LibreLane maps to 430,392\,\umsq{} with integrated clock gates. The current
+LibreLane maps to 429,556\,\umsq{} with integrated clock gates. The current
 design retains 256 words of program memory, 128 bytes of data, the deeper
-stack and the capture trigger. Placed cells use 43.03\,\% of the core.
+stack and the capture trigger. Placed cells use 43.29\,\% of the core.
 
 \textbf{One image runs at a time.} There is one program counter and program
 memory holds one image, so the part is a UART or an SPI controller or an I2C
@@ -203,16 +203,16 @@ requirement of its own. Consult the carrier pinout for rail voltages.
 \toprule
 \textbf{Parameter} & \textbf{Condition} & \textbf{Value}\\
 \midrule
-Total power, typical & \texttt{typ\_1p20V\_25C}, 32\,MHz & \textbf{1.825\,mW}\\
-\quad internal & & 1.060\,mW\\
-\quad switching & & 0.758\,mW\\
-\quad leakage & & 0.0069\,mW\\
+Total power, typical & \texttt{typ\_1p20V\_25C}, 32\,MHz & \textbf{1.811\,mW}\\
+\quad internal & & 1.104\,mW\\
+\quad switching & & 0.700\,mW\\
+\quad leakage & & 0.0070\,mW\\
 \bottomrule
 \end{tabularx}
 \end{center}
 
 Power scales with clock frequency and with how hard firmware drives the pins.
-1.825\,mW is the typical OpenSTA estimate. Actual activity depends on firmware.
+1.811\,mW is the typical OpenSTA estimate. Actual activity depends on firmware.
 
 \subsection{Area and die}
 
@@ -225,12 +225,12 @@ Power scales with clock frequency and with how hard firmware drives the pins.
 Die & 1,724.16 \(\times\) 710.64\,\um\\
 Die area & 1,225,260\,\umsq\\
 Core area & 1,208,170\,\umsq\\
-Mapped (LibreLane) & 430,392\,\umsq\\
+Mapped (LibreLane) & 429,556\,\umsq\\
 Ungated estimate & 526,653\,\umsq\\
-Placed (last run) & 519,838\,\umsq\\
-\quad utilisation & 43.03\,\%\\
+Placed (last run) & 523,055\,\umsq\\
+\quad utilisation & 43.29\,\%\\
 First placement & 880,759\,\umsq{} (72.9\,\%)\\
-Std cells (last run) & 22,308\\
+Std cells (last run) & 22,845\\
 Seq cells (last run) & 6,751\\
 DRC / LVS / antenna & 0 / 0 / 0\\
 \bottomrule
@@ -243,8 +243,8 @@ DRC / LVS / antenna & 0 / 0 / 0\\
 \end{minipage}
 
 {\footnotesize\itshape Timing includes extracted wiring capacitance and resistance on
-the complete ISA 1.2 design. The single protection diode added after detailed
-routing connects to an existing Metal2 wire.}
+the complete ISA 1.2 design. The clock-path audit checks all 6,751 registers and
+465 integrated clock gates against the CTS output.}
 
 % ------------------------------------------------------------------ section 5
 \section{AC characteristics}
@@ -256,10 +256,10 @@ routing connects to an existing Metal2 wire.}
 \midrule
 Clock frequency & $f_{\mathrm{clk}}$ & \textbf{32\,MHz} target\\
 Clock period & $t_{\mathrm{clk}}$ & 31.25\,ns\\
-Setup slack, slow corner 1p08V/125\degC & & \textbf{+0.8234\,ns}, 0 violators\\
-Setup slack, typical 1p20V/25\degC & & +12.6381\,ns, 0 violators\\
-Setup slack, fast 1p32V/\(-40\)\degC & & +18.8878\,ns, 0 violators\\
-Hold slack, slow / typ / fast & & +0.5350 / +0.2300 / +0.0565\,ns\\
+Setup slack, slow corner 1p08V/125\degC & & \textbf{+7.0175\,ns}, 0 violators\\
+Setup slack, typical 1p20V/25\degC & & +16.0714\,ns, 0 violators\\
+Setup slack, fast 1p32V/\(-40\)\degC & & +21.3758\,ns, 0 violators\\
+Hold slack, slow / typ / fast & & +0.5861 / +0.2709 / +0.0774\,ns\\
 Loader clock & $f_{\mathrm{SCK}}$ & $\le f_{\mathrm{clk}}/4$ = 8\,MHz\\
 Reset pulse & $t_{\mathrm{rst}}$ & $\ge$ 1 clock, active low\\
 \bottomrule
@@ -395,9 +395,9 @@ Logic analyser & \texttt{capture\_demo.s} & every clock & 32 entries, FIFO or ro
 \begin{enumerate}
   \item \textbf{No silicon.} Every number is from static timing, power and
         DRC/LVS on the hardened netlist. Nothing has been measured on a die.
-  \item \textbf{Electrical warnings.} OpenROAD reports 1,903 slew, 93 capacitance
-        and 82 fanout violations, plus one noncritical disconnected input
-        (\texttt{ena}). Review these margins before fabrication.
+  \item \textbf{Hold margin.} The fast corner has 77.4\,ps hold slack.
+        Slew, load and fanout checks pass at all three corners.
+        The unused input \texttt{ena} is the sole disconnected input.
   \item \textbf{SPI target modes 0--3 are four firmware images.} There is no
         hardware SPI block; CPOL and CPHA are image choices, not runtime
         configuration.
@@ -414,8 +414,8 @@ Logic analyser & \texttt{capture\_demo.s} & every clock & 32 entries, FIFO or ro
         changing protocol means stopping and reloading.
   \item \textbf{No interrupts and no second context.} A blocking \texttt{WAIT}
         stalls the CPU, so two protocols in one image must be interleaved by
-        firmware and cannot preempt each other. The capture engine is the
-        exception: it keeps sampling independently while the CPU runs.
+        firmware and cannot preempt each other. Capture or scheduled replay
+        can continue independently while the CPU waits.
   \item \textbf{Opcodes 17--31 are reserved} and execute as \texttt{NOP}. Firmware
         must not use them; the assembler refuses to emit them.
   \item \textbf{Formal verification covers six properties.} Each passed a
@@ -453,9 +453,10 @@ MIT-licensed.
 \textbf{Revision} & \textbf{Date} & \textbf{Basis}\\
 \midrule
 1.0 & 2026-11-17 & First datasheet; 8 \(\times\) 4 signoff from run \texttt{43957356626}, commit \texttt{18f08e0}\\
-1.2 & 2026-12-21 & Autonomous replay, faults, trigger modes and timeouts.\\
-1.1a & 2026-12-20 & Reset, full-rate loader readback and synthesis update. ISA remains v1.1.\\
 1.1 & 2026-12-07 & 256 \(\times\) 16 program, 128 \(\times\) 8 data, 16-entry stack, capture trigger, SPI target modes 1--3, PS/2 receive; area 542,450\,\umsq\\
+1.1a & 2026-12-20 & Reset, full-rate loader readback and synthesis update. ISA remains v1.1.\\
+1.2 & 2026-12-21 & Autonomous replay, faults, trigger modes and timeouts.\\
+1.2a & 2026-12-26 & Banked program store, updated layout and electrical checks.\\
 \bottomrule
 \end{tabularx}
 \end{center}

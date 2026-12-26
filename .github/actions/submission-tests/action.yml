@@ -26,11 +26,11 @@ runs:
         ARCHIVED: ${{ inputs.archived }}
       run: |
         docker build -t proteus-test:local -f test/Dockerfile test
-        docker run --rm --network none -e ARCHIVED -v "${{ github.workspace }}:/work" \
+        docker run --rm --network none -e ARCHIVED -e PROTEUS_LAYOUT -v "${{ github.workspace }}:/work" \
           proteus-test:local bash -ec '
             submission=build/submission/tt_submission
             if [[ "$ARCHIVED" == true ]]; then
-              python scripts/verified_layout.py
+              python scripts/verified_layout.py --layout "$PROTEUS_LAYOUT"
               for file in tt_um_proteus.{gds,lef,v}; do
                 cmp "build/verified/$file" "$submission/$file"
               done

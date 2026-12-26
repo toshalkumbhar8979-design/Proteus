@@ -22,7 +22,7 @@ the status column only with evidence; do not tick an item because it is planned.
 | Host loader documented | `docs/info.md`, `host/proteus_host.py` | **done** |
 | GDS build | [Local archive](../hardened/) and [full hosted flow](../.github/workflows/gds.yaml) | Local DRC, LVS and antenna checks passed. Check Actions for hosted status. |
 | Tiny Tapeout precheck | [Fallback workflow](../.github/workflows/verified-gds.yaml) | 10/10 passed locally |
-| Post-route timing | [Verification report](verification.md#4-hardened-build) | 32 MHz, +0.8234 ns setup, +0.0565 ns hold. Electrical warnings remain. |
+| Post-route timing | [Verification report](verification.md#4-hardened-build) | 32 MHz, +7.0175 ns setup, +0.0774 ns hold. Zero slew, capacitance and fanout violations across three corners. |
 | Gate-level smoke test | `test/Makefile GATES=yes` | 36/36 pin-level tests passed on both synthesis and routed netlists. Four internal checks run at RTL only. |
 | Formal verification | `scripts/formal.sh`, `formal` CI job | **6 invariants proved** (BMC + induction), including the return stack |
 | FPGA check without hardware | `scripts/synth_fpga.sh` | **ECP5 map and route passed** at 49.83 MHz estimated, 32 MHz target |
@@ -67,10 +67,10 @@ The two engineering items that were on this list are done:
 
 ## Claims to keep honest
 
-- LibreLane maps 430,392 µm² with integrated gates. The 526,653 µm² figure
+- LibreLane maps 429,556 µm² with banked program memory and integrated gates. The 526,653 µm² figure
   is the standalone ungated synthesis estimate for the same design
   (256-word program, 128-byte data, 16-entry stack, capture trigger); the
-  corrected layout places 519,838 µm² of cells in a 1,208,170 µm² core.
+  corrected layout places 523,055 µm² of cells in a 1,208,170 µm² core.
 - The SPI target covers modes 0–3 as four firmware images; the controller uses two.
 - The 48 MHz build failed slow-corner setup. The declared clock is 32 MHz, and
   the earlier 128-word build passed post-route timing with +8.90 ns of slow-corner slack.

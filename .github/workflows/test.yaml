@@ -1,6 +1,17 @@
 name: test
 on: [push, workflow_dispatch]
 jobs:
+  banked-memory:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run the full RTL suite with the banked program memory
+        run: |
+          docker build -t proteus-test:local -f test/Dockerfile test
+          docker run --rm --network none -v "${{ github.workspace }}:/work" \
+            -v "${{ github.workspace }}/physical/proteus_prog_ram.v:/work/src/proteus_prog_ram.v:ro" \
+            proteus-test:local
+
   ecp5-rtl:
     runs-on: ubuntu-24.04
     steps:

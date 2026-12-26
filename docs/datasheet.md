@@ -6,11 +6,11 @@
 | Process | IHP SG13CMOS5L, 130 nm BiCMOS, 5 metal layers, via Tiny Tapeout |
 | Allocation | 8 × 4 tiles; die 1,724.16 × 710.64 µm (1,225,260 µm²) |
 | Clock | **32 MHz** (31.25 ns), single clock domain, fully static |
-| Core logic | **430,392 µm²** in LibreLane with shared clock gates. The routed design uses 519,838 µm² (43.03% of the 1,208,170 µm² core) |
-| Power | **1.825 mW** typical at 32 MHz, 25 °C (last hardened netlist) |
+| Core logic | **429,556 µm²** in LibreLane with shared clock gates. The routed design uses 523,055 µm² (43.29% of the 1,208,170 µm² core) |
+| Power | **1.811 mW** typical at 32 MHz, 25 °C (last hardened netlist) |
 | Pins | 24 digital I/O: 8 in, 8 out, 8 bidirectional with per-bit enable and open-drain |
 | Program store | 256 × 16 bit, host-loaded, volatile |
-| Status | **Silicon not fabricated.** [Local layout](../hardened/) checked at 32 MHz. See [verification](verification.md#4-hardened-build) for electrical warnings. |
+| Status | **Silicon not fabricated.** [Local layout](../hardened/) checked at 32 MHz. See [verification](verification.md#4-hardened-build) for extracted timing and electrical checks. |
 | License | MIT |
 
 ---
@@ -30,8 +30,8 @@ data bit. At 32 MHz this is within 0.08% of 76.8 kbaud. The same cycle counts
 let firmware reproduce a captured waveform in simulation.
 
 The 8 × 4 layout uses integrated clock gates for storage and allows short
-signal connections on Metal1. Clock routes start on Metal2. The final
-antenna repair connects a diode to an existing Metal2 segment.
+signal connections on Metal1. Clock routes start on Metal2. OpenROAD checks
+antenna protection after routing and again before filler insertion.
 
 **One image runs at a time.** There is one program counter and program memory
 holds one image, so the chip is a UART or an SPI controller or an I2C target,
@@ -106,13 +106,13 @@ carrier pinout for rail voltages.
 
 | Parameter | Condition | Value |
 |---|---|---|
-| Total power, typical | `typ_1p20V_25C`, 32 MHz | **1.825 mW** |
-| — internal | | 1.060 mW |
-| — switching | | 0.758 mW |
-| — leakage | | 0.0069 mW |
+| Total power, typical | `typ_1p20V_25C`, 32 MHz | **1.811 mW** |
+| — internal | | 1.104 mW |
+| — switching | | 0.700 mW |
+| — leakage | | 0.0070 mW |
 
 Power scales with clock frequency and with how hard the firmware drives pins;
-1.825 mW is the typical OpenSTA estimate. Actual activity depends on firmware.
+1.811 mW is the typical OpenSTA estimate. Actual activity depends on firmware.
 
 ### 4.2 Area
 
@@ -120,10 +120,10 @@ Power scales with clock frequency and with how hard the firmware drives pins;
 |---|---|
 | Die | 1,724.16 × 710.64 µm (1,225,260 µm²) |
 | Core | 1,208,170 µm² |
-| Mapped cells, LibreLane | 430,392 µm² with integrated clock gates |
+| Mapped cells, LibreLane | 429,556 µm² with integrated clock gates |
 | Standalone ungated comparison | 526,653 µm² (52.6% of nominal 8 × 4) |
-| Placed standard cells, last hardened run | 519,838 µm² (43.03% core) |
-| Standard-cell instances, last hardened run | 22,308 (6,751 sequential) |
+| Placed standard cells, last hardened run | 523,055 µm² (43.29% core) |
+| Standard-cell instances, last hardened run | 22,845 (6,751 sequential) |
 | Placed, first 8 × 4 attempt | 880,759 µm² (72.9% core); failed detailed routing |
 | DRC / LVS / antenna, last hardened run | 0 / 0 / 0 |
 
@@ -133,9 +133,9 @@ Power scales with clock frequency and with how hard the firmware drives pins;
 |---|---|---|
 | Clock frequency | `f_clk` | **32 MHz** target |
 | Clock period | `t_clk` | 31.25 ns |
-| Setup slack, slow `1p08V/125C` | | **+0.8234 ns**, 0 violators |
-| Setup slack, typical / fast | | +12.6381 / +18.8878 ns |
-| Hold slack, slow / typ / fast | | +0.5350 / +0.2300 / +0.0565 ns |
+| Setup slack, slow `1p08V/125C` | | **+7.0175 ns**, 0 violators |
+| Setup slack, typical / fast | | +16.0714 / +21.3758 ns |
+| Hold slack, slow / typ / fast | | +0.5861 / +0.2709 / +0.0774 ns |
 | Loader SCK | `f_SCK` | ≤ `f_clk` / 4 = 8 MHz |
 | Reset | `t_rst` | ≥ 1 clock, active low |
 
@@ -230,9 +230,9 @@ Rates are for the 32 MHz clock and are set by firmware, not by fixed dividers.
 
 1. **No silicon.** Every number here is from static timing, power and DRC/LVS on
    the hardened netlist. Nothing on this part has been measured on a die.
-2. **Electrical warnings.** OpenROAD reports 1,903 slew, 93 capacitance and
-   82 fanout violations, plus one noncritical disconnected input (`ena`).
-   Worst hold slack is +0.0565 ns. Review these margins before fabrication.
+2. **Hold margin.** Fast-corner hold slack is +0.0774 ns. All three corners
+   have zero slew, load and fanout violations. The unused input `ena` is the
+   sole noncritical disconnected pin.
 3. **SPI target modes 0–3 are four firmware images.** There is no hardware SPI
    block; CPOL and CPHA are image choices, not runtime configuration.
 4. **PS/2 has no scan-code table or inhibit handling.** Both frame directions
@@ -249,8 +249,8 @@ Rates are for the 32 MHz clock and are set by firmware, not by fixed dividers.
    means stopping and reloading.
 8. **No interrupts and no second context.** A blocking `WAIT`/`WAIT_PIN` stalls
    the CPU, so two protocols in one image must be interleaved by firmware and
-   cannot preempt each other. The capture engine is the exception: it keeps
-   sampling independently while the CPU runs.
+   cannot preempt each other. Capture or scheduled replay can continue
+   independently while the CPU waits.
 9. **Opcodes 17–31 are reserved** and execute as `NOP`. Firmware must not use
    them; the assembler refuses to emit them.
 10. **Formal verification covers six properties.** Each passed a 40-cycle
@@ -276,6 +276,7 @@ MIT-licensed.
 | Revision | Date | Basis |
 |---|---|---|
 | 1.0 | 2026-11-17 | First datasheet; numbers from run 43957356626, commit `18f08e0`, 8 × 4 hardening |
-| 1.2 | 2026-12-21 | Autonomous scheduling, trigger modes, fault injection and pin deadlines |
-| 1.1a | 2026-12-20 | Document reset, full-rate loader readback and current synthesis area. ISA remains v1.1. |
 | 1.1 | 2026-12-07 | 256 × 16 program, 128 × 8 data, 16-entry stack, capture trigger, SPI target modes 1–3, PS/2 receive; area re-measured at 542,450 µm² |
+| 1.1a | 2026-12-20 | Document reset, full-rate loader readback and current synthesis area. ISA remains v1.1. |
+| 1.2 | 2026-12-21 | Autonomous scheduling, trigger modes, fault injection and pin deadlines |
+| 1.2a | 2026-12-26 | Banked program store, refreshed layout and three-corner electrical checks |

@@ -1,0 +1,53 @@
+<testsuites name="results">
+  <testsuite name="all" package="all">
+    <property name="random_seed" value="1798315674" />
+    <testcase name="test_reset" classname="test" file="/work/test/test.py" lineno="153" time="0.28719234466552734" sim_time_ns="150.0" ratio_time="522.298044450643" />
+    <testcase name="test_loader_readback" classname="test" file="/work/test/test.py" lineno="161" time="2.583808660507202" sim_time_ns="76160.0" ratio_time="29475.866833362878" />
+    <testcase name="test_loader_max_rate_and_reset" classname="test" file="/work/test/test.py" lineno="174" time="1.8210749626159668" sim_time_ns="56770.000000000015" ratio_time="31173.89518026767" />
+    <testcase name="test_selftest_basic" classname="test" file="/work/test/test.py" lineno="218" time="4.383784055709839" sim_time_ns="78710.0" ratio_time="17954.807764191974" />
+    <testcase name="test_program_high_half" classname="test" file="/work/test/test.py" lineno="228" time="0.891547679901123" sim_time_ns="28220.0" ratio_time="31652.82198157897" />
+    <testcase name="test_data_high_byte" classname="test" file="/work/test/test.py" lineno="255" time="0.5954608917236328" sim_time_ns="20170.0" ratio_time="33872.921430012844" />
+    <testcase name="test_stack_depth_16" classname="test" file="/work/test/test.py" lineno="273" time="8.324024677276611" sim_time_ns="182910.0" ratio_time="21973.745524724112" />
+    <testcase name="test_wait_timing" classname="test" file="/work/test/test.py" lineno="333" time="2.421105146408081" sim_time_ns="16480.0" ratio_time="6806.80887587617" />
+    <testcase name="test_uart_tx" classname="test" file="/work/test/test.py" lineno="397" time="8.43267297744751" sim_time_ns="185320.00000000006" ratio_time="21976.42437879699" />
+    <testcase name="test_uart_rx" classname="test" file="/work/test/test.py" lineno="460" time="3.1870839595794678" sim_time_ns="93840.0" ratio_time="29443.84308356347" />
+    <testcase name="test_ps2_device" classname="test" file="/work/test/test.py" lineno="488" time="26.58690905570984" sim_time_ns="462390.0" ratio_time="17391.641842649497" />
+    <testcase name="test_ps2_receive" classname="test" file="/work/test/test.py" lineno="527" time="2.0299506187438965" sim_time_ns="61140.0" ratio_time="30118.959267015336" />
+    <testcase name="test_spi_master" classname="test" file="/work/test/test.py" lineno="538" time="1.983475923538208" sim_time_ns="59210.0" ratio_time="29851.635352537432" />
+    <testcase name="test_spi_other_modes" classname="test" file="/work/test/test.py" lineno="549" time="10.611707925796509" sim_time_ns="181650.0" ratio_time="17117.88538378618" />
+    <testcase name="test_capture_overflow" classname="test" file="/work/test/test.py" lineno="640" time="0.7798633575439453" sim_time_ns="23240.0" ratio_time="29800.092253584855" />
+    <testcase name="test_capture_roll" classname="test" file="/work/test/test.py" lineno="667" time="1.090815782546997" sim_time_ns="33700.0" ratio_time="30894.309139268487" />
+    <testcase name="test_capture_trigger" classname="test" file="/work/test/test.py" lineno="705" time="1.5011041164398193" sim_time_ns="48440.0" ratio_time="32269.58041717022" />
+    <testcase name="test_crc_helpers" classname="test" file="/work/test/test.py" lineno="819" time="5.737083673477173" sim_time_ns="90530.0" ratio_time="15779.79425653573" />
+    <testcase name="test_usb_line_code" classname="test" file="/work/test/test.py" lineno="881" time="1.6772305965423584" sim_time_ns="46130.0" ratio_time="27503.671883340216" />
+    <testcase name="test_nrzi_receive" classname="test" file="/work/test/test.py" lineno="919" time="6.270976305007935" sim_time_ns="90930.0" ratio_time="14500.134520901358" />
+    <testcase name="test_usb_data_packet" classname="test" file="/work/test/test.py" lineno="1003" time="20.18908953666687" sim_time_ns="255080.0" ratio_time="12634.546968387589" />
+    <testcase name="test_capture_replay" classname="test" file="/work/test/test.py" lineno="1060" time="4.906378269195557" sim_time_ns="126570.00000000023" ratio_time="25797.032567721788" />
+    <testcase name="test_capture_timestamp_span" classname="test" file="/work/test/test.py" lineno="1101" time="5.514493227005005" sim_time_ns="47510.0" ratio_time="8615.478892482623" />
+    <testcase name="test_capture" classname="test" file="/work/test/test.py" lineno="1125" time="1.6493752002716064" sim_time_ns="40670.0" ratio_time="24657.82193966708" />
+    <testcase name="test_spi_target" classname="test" file="/work/test/test.py" lineno="1177" time="2.3321661949157715" sim_time_ns="55740.0" ratio_time="23900.526524016914" />
+    <testcase name="test_spi_target_modes" classname="test" file="/work/test/test.py" lineno="1187" time="11.921579360961914" sim_time_ns="168400.0" ratio_time="14125.645176799153" />
+    <testcase name="test_i2c_master" classname="test" file="/work/test/test.py" lineno="1210" time="12.321424722671509" sim_time_ns="155810.0" ratio_time="12645.45322533266" />
+    <testcase name="test_i2c_master_400k" classname="test" file="/work/test/test.py" lineno="1236" time="5.583956956863403" sim_time_ns="126130.0" ratio_time="22587.92483079046" />
+    <testcase name="test_i2c_target" classname="test" file="/work/test/test.py" lineno="1329" time="6.98305869102478" sim_time_ns="114740.0" ratio_time="16431.19513623358" />
+    <testcase name="test_i2c_target_400k" classname="test" file="/work/test/test.py" lineno="1346" time="8.898571968078613" sim_time_ns="125340.0" ratio_time="14085.406113433222" />
+    <testcase name="test_scheduled_fault" classname="test" file="/work/test/test.py" lineno="1445" time="1.9572503566741943" sim_time_ns="44460.0" ratio_time="22715.54062994142" />
+    <testcase name="test_autonomous_replay" classname="test" file="/work/test/test.py" lineno="1456" time="13.00232744216919" sim_time_ns="199180.0" ratio_time="15318.795876038223" />
+    <testcase name="test_trigger_timeout" classname="test" file="/work/test/test.py" lineno="1489" time="8.773517608642578" sim_time_ns="179030.0" ratio_time="20405.72641281781" />
+    <testcase name="test_replay_conflict_and_release" classname="test" file="/work/test/test.py" lineno="1532" time="1.4844639301300049" sim_time_ns="46460.0" ratio_time="31297.493362422872" />
+    <testcase name="test_event_cosim" classname="test" file="/work/test/test.py" lineno="1560" time="0" sim_time_ns="0" ratio_time="0">
+      <skipped />
+    </testcase>
+    <testcase name="test_timer_cosim" classname="test" file="/work/test/test.py" lineno="1608" time="0" sim_time_ns="0" ratio_time="0">
+      <skipped />
+    </testcase>
+    <testcase name="test_opcode_sweep" classname="test" file="/work/test/test.py" lineno="1661" time="0" sim_time_ns="0" ratio_time="0">
+      <skipped />
+    </testcase>
+    <testcase name="test_random_cosim" classname="test" file="/work/test/test.py" lineno="1715" time="0" sim_time_ns="0" ratio_time="0">
+      <skipped />
+    </testcase>
+    <testcase name="test_pin_wait" classname="test" file="/work/test/test.py" lineno="1765" time="0.491351842880249" sim_time_ns="16220.0" ratio_time="33010.968077213656" />
+    <testcase name="test_jtag_idcode" classname="test" file="/work/test/test.py" lineno="1875" time="14.489771604537964" sim_time_ns="203240.0" ratio_time="14026.446071541148" />
+  </testsuite>
+</testsuites>

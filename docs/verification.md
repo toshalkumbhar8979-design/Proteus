@@ -108,14 +108,18 @@ It measures the ungated RTL. LibreLane results follow separately.
 
 ### ISA 1.2 implementation
 
-The complete event engine mapped to **430,392 µm²** in LibreLane.
+The banked implementation maps to **429,556 µm²**. It keeps the full
+256 × 16 program store and 128 × 8 data RAM. The placement and global
+routing hold targets are both 0.13 ns. Final margins come from extraction.
+
+The earlier flat implementation mapped to **430,392 µm²** in LibreLane.
 This is 8,647 µm² above the preceding clock-gated design. The 44% placement
 trial used 516,741 µm² after clock-tree and hold repair, or 42.77% of
 the core, with 405 hold buffers. This leaves about 691,429 µm² of distributed
 row space. The earlier routing trial reserved 36%, 10% and 15% of tracks on Metal2,
 Metal3 and Metal4 respectively. It reported 1,654 global overflow units
 before antenna repair, compared with 21,085 with the default layer reserves
-on the same placement. Post-global-route timing repair is enabled with
+on the same placement. That experiment used post-global-route timing repair with
 a 0.075 ns hold margin. The 100 global and 32 detailed iteration limits
 remain in place.
 
@@ -190,9 +194,68 @@ by the simulator, though no instruction branches on it.
 
 ## 4. Hardened build
 
-### Current 8×4 layout
+### 32 MHz build checks
 
-The [local archive](../hardened/) contains the GDS, LEF and logical
+The [full build](../scripts/closure.py) keeps the clock period at 31.25 ns and
+uses 16 banks of 16 words for the program store. The [equivalence proof](../scripts/prove_memory.py)
+checks all 4,096 stored bits and the 16-bit asynchronous read port against the
+flat array. Both implementations run the same 40 RTL tests.
+
+The [clock audit](../scripts/audit_clock.py) traces each flip-flop and integrated
+gate clock pin back to `clk`. It checks the gate sequence against synthesis
+and compares the ordered buffer and gate instances, including their cell types,
+against CTS at each saved netlist. The report is `stats/clock-paths.json`
+in the full build submission. This checks the logical clock paths. Wire delays
+and the loads of any protection diodes still require extracted timing analysis.
+
+Two preliminary detailed routes provide parasitics for choosing short data
+paths. Local repair keeps all original cells fixed. Four new data protection
+diodes are placed near their loads after fanout repair to shorten detours. OpenROAD protects
+antenna violations before measuring fanout again. The [repair script](../scripts/data_repair.tcl)
+limits the resizer to named data drivers that exceed the fanout limit and
+checks the driver, net type and load count. Hold adjustments target flip-flop
+D pins and two capture logic inputs. A placement comparison rejects changes
+to existing cells or extra cell types.
+
+The final detailed route retains the 32-iteration limit and up to eight
+antenna repair rounds. The build checks all three extracted corners for
+setup, hold, slew, fanout and capacitance. It requires hold slack above the
+archived 56.48 ps as well as clean routing, antenna, DRC and LVS results.
+
+### Banked 8×4 layout
+
+[Manifest](../hardened/closed/manifest.json) · [Clock paths](../hardened/closed/reports/clock-paths.json) · [Timing](../hardened/closed/reports/timing.rpt) · [Layout checks](../hardened/closed/reports/)
+
+| Extracted corner | Worst setup | Worst hold | Setup / hold violations | Slew / capacitance / fanout violations |
+|---|---:|---:|---:|---:|
+| Slow, 1.08 V, 125 °C | +7.0175 ns | +0.5861 ns | 0 / 0 | 0 / 0 / 0 |
+| Typical, 1.20 V, 25 °C | +16.0714 ns | +0.2709 ns | 0 / 0 | 0 / 0 / 0 |
+| Fast, 1.32 V, −40 °C | +21.3758 ns | +0.0774 ns | 0 / 0 | 0 / 0 / 0 |
+
+At 32 MHz, minimum hold slack increased by 20.9 ps over the flat layout.
+The audit found 465 integrated gates at synthesis, no clock buffers before
+CTS and 2,344 buffers on active clock paths after CTS. The ordered paths
+to all 6,751 flip-flops and 465 gates stayed identical through routing.
+
+Before filler insertion, 22,845 instances occupy 523,055 µm² of the
+1,208,170 µm² core (43.29%). The other 685,115 µm² is distributed across
+the rows. The 6,626 buffer cells use 88,829 µm² including clock distribution.
+The 527 delay cells use 8,606 µm². These totals already include the final
+local repairs. Eight overloaded data drivers required 11 small buffers,
+and six D pins and two capture inputs each received one delay cell.
+Together those 19 cells occupy 210.47 µm².
+
+A mirrored pair of supply-only decoupling cells interrupts a continuous
+stretch of filler diffusion along the lower ground rail. The final layout
+passed router and Magic DRC, antenna, LVS, 10 Tiny Tapeout prechecks and
+36 pin-level tests. The unused `ena` input is the one noncritical disconnected
+pin. OpenSTA estimates 1.811 mW typical under default switching activity.
+The supply analysis assumes default source locations. It does not model
+dynamic supply noise.
+
+### Earlier flat 8×4 layout
+
+The [flat archive](../hardened/manifest.json) contains the GDS, LEF and logical
 gate netlist for ISA 1.2. Its manifest binds the design inputs and outputs.
 The build used IHP SG13CMOS5L, LibreLane 3.1.0rc1 and a 31.25 ns period.
 
@@ -231,6 +294,11 @@ and simulation passed. The corrected diode sits west of the reset wire. The rout
 error count describes the router output before that change. Placement,
 antenna checks, extraction, timing, Magic DRC, LVS and the 10 Tiny Tapeout
 prechecks were run on the corrected design. All 36 pin-level tests passed.
+
+Two subsequent hosted runs completed the full archived flow including
+precheck, gate-level tests and the viewer. [Run 51050882454](https://github.com/toshalkumbhar8979-design/Proteus/actions/runs/51050882454)
+took 4 h 11 min 45 s and [run 51053355662](https://github.com/toshalkumbhar8979-design/Proteus/actions/runs/51053355662)
+took 5 h 1 min 46 s. These times include queueing and apply to the flat memory.
 
 ### Historical 8×4 build before the memory expansion
 
@@ -398,7 +466,7 @@ These are the honest gaps. They are not covered by the numbers above.
   failed post-route setup at the slow corner: WNS -4.1715 ns over 346 paths,
   with a 25.0 ns critical path. The historical 6×4 build passed at 32 MHz
   with +6.10 ns of slow-corner slack. The prior 8×4 build passed with
-  +8.90 ns. The expanded 8×4 design has +0.8234 ns at 32 MHz locally.
+  +8.90 ns. The banked 8×4 design has +7.0175 ns at 32 MHz locally.
 - **Four co-simulation tests are RTL-only.** `test_event_cosim`, `test_timer_cosim`,
   `test_opcode_sweep`, and `test_random_cosim` read named core registers, which
   the flattened gate-level netlist does not preserve. They are skipped when

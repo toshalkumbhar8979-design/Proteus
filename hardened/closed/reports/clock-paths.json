@@ -1,0 +1,191 @@
+[
+  {
+    "stage": "placement/06-yosys-synthesis",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 0,
+    "paths_sha256": "b1a33d4a3e50c6ad4a490e8e3aed50042183bf589a00e1ec19193939ef6f279a"
+  },
+  {
+    "stage": "placement/13-openroad-floorplan",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 0,
+    "paths_sha256": "b1a33d4a3e50c6ad4a490e8e3aed50042183bf589a00e1ec19193939ef6f279a"
+  },
+  {
+    "stage": "placement/19-openroad-tapendcapinsertion",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 0,
+    "paths_sha256": "b1a33d4a3e50c6ad4a490e8e3aed50042183bf589a00e1ec19193939ef6f279a"
+  },
+  {
+    "stage": "placement/21-openroad-generatepdn",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 0,
+    "paths_sha256": "b1a33d4a3e50c6ad4a490e8e3aed50042183bf589a00e1ec19193939ef6f279a"
+  },
+  {
+    "stage": "placement/28-openroad-globalplacement",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 0,
+    "paths_sha256": "b1a33d4a3e50c6ad4a490e8e3aed50042183bf589a00e1ec19193939ef6f279a"
+  },
+  {
+    "stage": "select22/01-openroad-repairdesignpostgpl",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 0,
+    "paths_sha256": "b1a33d4a3e50c6ad4a490e8e3aed50042183bf589a00e1ec19193939ef6f279a"
+  },
+  {
+    "stage": "select22/03-openroad-detailedplacement",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 0,
+    "paths_sha256": "b1a33d4a3e50c6ad4a490e8e3aed50042183bf589a00e1ec19193939ef6f279a"
+  },
+  {
+    "stage": "cts",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "select22/06-openroad-resizertimingpostcts",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "select22rt/03-openroad-repairdesignpostgrt",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "select22rt/06-openroad-resizertimingpostgrt",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "touch22/01-openroad-repairdesignpostgrt",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "touch22/04-openroad-resizertimingpostgrt",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "touch2b22/01-openroad-repairdesignpostgrt",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "touch2b22/04-openroad-resizertimingpostgrt",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "drv22r1/01-openroad-repairdesignpostgrt",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "drv22r2/01-openroad-repairdesignpostgrt",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "drv22r3/01-openroad-repairdesignpostgrt",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "initial",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "protection",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "protected",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "diodes",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "data",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "capture",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "routing",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "decoupling",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  },
+  {
+    "stage": "final",
+    "flops": 6751,
+    "clock_gates": 465,
+    "clock_buffers": 2344,
+    "paths_sha256": "a49024b4ab4c336ea82cb41bb6247ddd27401aaa4919fb8c53e15cbba2229e9f"
+  }
+]

@@ -282,19 +282,20 @@ cover reset, writes, readback and restart.
 Target: **32 MHz** (31.25 ns). The first hardened run at 48 MHz passed DRC,
 LVS, and antenna checks but missed the slow-corner setup constraint by 4.17 ns
 over 346 paths; the critical path needs 25.0 ns. That earlier path would have 6.25 ns of margin
-at 32 MHz. The expanded design needs its own post-route timing report. The UART examples keep 417 cycles/bit, which is 76.8 kbaud
+at 32 MHz. The UART examples keep 417 cycles/bit, which is 76.8 kbaud
 with 0.08% error. `i2c_master.s` uses `WAIT 156` for roughly 100 kHz, and
 `i2c_master_400k.s` uses `WAIT 38` for roughly 386 kHz. `ps2_device.s` uses
 `WAIT 167` to stay near 10.5 kHz. SPI master uses a slower, branchy bit loop for
 easy probing; the target role samples on `SCK` and can be sped up by shortening
 the waits.
 
-The standalone ungated estimate is 526,653 µm². Integrated clock gates
-bring the mapped design to 430,392 µm². The local 8×4 layout places
-519,838 µm² of standard cells in a 1,208,170 µm² core (43.03%).
-At 32 MHz the worst extracted setup and hold margins are +0.8234 ns
-and +0.0565 ns. See the [verification report](verification.md#4-hardened-build)
-for the outstanding electrical warnings.
+The standalone ungated estimate is 526,653 µm². Integrated clock gates and a banked program store
+bring the mapped design to 429,556 µm². Each of the 16 banks has 16 words.
+The read mux selects a bank within the original single-cycle fetch. The local 8×4 layout places
+523,055 µm² of standard cells in a 1,208,170 µm² core (43.29%).
+At 32 MHz the worst extracted setup and hold margins are +7.0175 ns
+and +0.0774 ns. See the [verification report](verification.md#4-hardened-build)
+for all three corners and the clock-path audit.
 `src/config.json`
 and `info.yaml` declare 31.25 ns / 32 MHz; do not raise the clock without a new
 hardened timing run and a fresh protocol-rate check.
@@ -308,8 +309,8 @@ hardened timing run and a fresh protocol-rate check.
   readback command. Firmware can report data on pins.
 - The capture FIFO is 32 entries with 16-bit timestamps; it is for bursts, not
   long traces.
-- No interrupts. A blocking `WAIT_PIN` stalls the CPU; concurrent protocols
-  require interleaving by hand.
+- No interrupts. A pin wait stalls the CPU until a match or a configured timeout.
+  The event scheduler can still drive previously queued edges.
 - No SRAM macro. The flop-based program memory is the largest block at 310k µm²,
   and the reason a future revision would need the SRAM flow rather than more
   tiles: 8x4 is already the declared allocation.
@@ -320,10 +321,8 @@ hardened timing run and a fresh protocol-rate check.
 
 1. SRAM-backed 512-word program memory after a verified LibreLane macro flow.
 2. Dual core or four contexts for concurrent protocols.
-3. A receive counterpart to the line coder (NRZI decode plus unstuffing), which a
-   USB device role needs for its own tokens, and a Manchester encoder/decoder for
-   10BASE-T. The transmit line coder and both CRC registers already exist; there
-   is no receive path and no 10BASE-T work at all.
+3. Manchester encoding and decoding for 10BASE-T. USB NRZI receive and
+   bit unstuffing already use the RX instructions.
 4. A host GUI that loads images and plots capture FIFO traces.
 5. An ISA-equivalence proof, or a full formal model of the loader FSM. The six
    proven invariants cover PC freeze, the timer, the capture bound, loader
