@@ -1254,13 +1254,15 @@ async def test_i2c_master_400k(dut):
     )
 
 
-async def i2c_controller_exchange(dut, scl_half: int = 20) -> tuple[bool, bool]:
-    """Drive an I2C write of 0x42 to 0x28 and return the two ACK bits.
+async def i2c_controller_exchange(dut, scl_half: int, *, exact: bool) -> tuple[bool, bool]:
+    """Write 0x42 to address 0x28 and check the actual SCL pin in timed cases.
 
-    scl_half is the SCL high/low time in clocks. The default 20 matches the
-    100 kHz controller model; 40 gives an 80-clock SCL period, which is 400 kHz
-    at the declared 32 MHz clock.
+    Keep the original variable-low-time waveforms as additional stress cases.
+    For a fixed period, data setup consumes the last quarter of the low phase.
     """
+    monitor = None
+    if exact:
+        monitor = cocotb.start_soon(i2c_scl_periods(dut, cycles=44 * scl_half))
     dut.sda_pull.value = 0
 
     def sda() -> int:
@@ -1270,6 +1272,8 @@ async def i2c_controller_exchange(dut, scl_half: int = 20) -> tuple[bool, bool]:
         await ClockCycles(dut.clk, n)
 
     quarter = max(1, scl_half // 2)
+
+    low_hold = scl_half - quarter if exact else scl_half
 
     def drive_scl(low: bool) -> None:
         dut.scl_drive_low.value = 1 if low else 0
@@ -1286,7 +1290,7 @@ async def i2c_controller_exchange(dut, scl_half: int = 20) -> tuple[bool, bool]:
     drive_sda(True)
     await wait(scl_half)
     drive_scl(True)
-    await wait(scl_half)
+    await wait(low_hold)
 
     async def send_bit(bit: int) -> None:
         drive_sda(bit == 0)
@@ -1294,7 +1298,7 @@ async def i2c_controller_exchange(dut, scl_half: int = 20) -> tuple[bool, bool]:
         drive_scl(False)   # release SCL high
         await wait(scl_half)
         drive_scl(True)    # pull SCL low
-        await wait(scl_half)
+        await wait(low_hold)
 
     async def read_ack() -> bool:
         drive_sda(False)   # release SDA so the target can ACK
@@ -1303,9 +1307,10 @@ async def i2c_controller_exchange(dut, scl_half: int = 20) -> tuple[bool, bool]:
         await wait(scl_half)
         ack = sda() == 0
         drive_scl(True)
-        await wait(scl_half)
+        await wait(low_hold)
         drive_sda(False)
-        await wait(quarter)
+        if not exact:
+            await wait(quarter)
         return ack
 
     async def send_byte(value: int) -> bool:
@@ -1316,51 +1321,57 @@ async def i2c_controller_exchange(dut, scl_half: int = 20) -> tuple[bool, bool]:
     ack_addr = await send_byte(0x50)
     ack_data = await send_byte(0x42)
 
-    # STOP.
+    # STOP. The last rising edge follows the same low phase as a data bit.
     drive_sda(True)
-    await wait(scl_half)
+    await wait(quarter if exact else scl_half)
     drive_scl(False)
     await wait(scl_half)
     drive_sda(False)
     await wait(scl_half + quarter)
+    if monitor is not None:
+        periods = await monitor
+        # Two bytes, two ACKs and the SCL rise before STOP give 18 intervals.
+        assert periods == [2 * scl_half] * 18, f"Unexpected SCL intervals: {periods}"
     return ack_addr, ack_data
 
 
 @cocotb.test()
 async def test_i2c_target(dut):
-    await reset_dut(dut)
-    image = load_source("i2c_target.s")
-    await load_image(dut, image)
-    ack_addr, ack_data = await i2c_controller_exchange(dut)
-    assert ack_addr, "target did not ACK its address"
-    assert ack_data, "target did not ACK the data byte"
-    for _ in range(1000):
-        await RisingEdge(dut.clk)
-        if int(dut.uo_out.value) & 0x80:
-            break
-    else:
-        raise AssertionError("target never set the done flag")
-    assert (int(dut.uo_out.value) & 0x7F) == 0x42, f"target received 0x{int(dut.uo_out.value) & 0x7F:02X}"
+    for half, exact in ((20, False), (160, True)):
+        await reset_dut(dut, start_clock=not exact)
+        image = load_source("i2c_target.s")
+        await load_image(dut, image)
+        ack_addr, ack_data = await i2c_controller_exchange(dut, half, exact=exact)
+        assert ack_addr, "target did not ACK its address"
+        assert ack_data, "target did not ACK the data byte"
+        for _ in range(1000):
+            await RisingEdge(dut.clk)
+            if int(dut.uo_out.value) & 0x80:
+                break
+        else:
+            raise AssertionError("target never set the done flag")
+        assert (int(dut.uo_out.value) & 0x7F) == 0x42, f"target received 0x{int(dut.uo_out.value) & 0x7F:02X}"
 
 
 @cocotb.test()
 async def test_i2c_target_400k(dut):
     """Same target firmware with an 80-clock SCL period (400 kHz at 32 MHz)."""
-    await reset_dut(dut)
-    image = load_source("i2c_target.s")
-    await load_image(dut, image)
-    ack_addr, ack_data = await i2c_controller_exchange(dut, scl_half=40)
-    assert ack_addr, "400 kHz target did not ACK its address"
-    assert ack_data, "400 kHz target did not ACK the data byte"
-    for _ in range(2000):
-        await RisingEdge(dut.clk)
-        if int(dut.uo_out.value) & 0x80:
-            break
-    else:
-        raise AssertionError("400 kHz target never set the done flag")
-    assert (int(dut.uo_out.value) & 0x7F) == 0x42, (
-        f"400 kHz target received 0x{int(dut.uo_out.value) & 0x7F:02X}"
-    )
+    for half, exact in ((40, False), (40, True)):
+        await reset_dut(dut, start_clock=not exact)
+        image = load_source("i2c_target.s")
+        await load_image(dut, image)
+        ack_addr, ack_data = await i2c_controller_exchange(dut, half, exact=exact)
+        assert ack_addr, "400 kHz target did not ACK its address"
+        assert ack_data, "400 kHz target did not ACK the data byte"
+        for _ in range(2000):
+            await RisingEdge(dut.clk)
+            if int(dut.uo_out.value) & 0x80:
+                break
+        else:
+            raise AssertionError("400 kHz target never set the done flag")
+        assert (int(dut.uo_out.value) & 0x7F) == 0x42, (
+            f"400 kHz target received 0x{int(dut.uo_out.value) & 0x7F:02X}"
+        )
 
 
 def random_instruction(rng) -> int:

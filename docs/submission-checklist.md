@@ -30,40 +30,21 @@ the status column only with evidence; do not tick an item because it is planned.
 | Stretch protocols (USB, 10BASE-T) | `usb_data_tx.s`, `docs/isa.md` §3.14 | **USB low-speed framing done**: NRZI + stuffing, differential J/K, SE0, CRC-16, dithered to 1.506 Mbit/s; 10BASE-T not attempted |
 | FPGA board run | no hardware available | **honest gap** (mapping, PnR, and timing verified instead) |
 | Optional demo video | [Nine-scene trace GIF](images/demo.gif) and [five-scene video](demo.mp4) | **available** |
-| Competition submission form | Jane Street, closer to 2027-01-18 | **external** |
+| Competition submission form | Private link sent by email | **entrant submits** |
 
-## Remaining before submission
+## Submission evidence
 
-1. Keep `test`, `gds`, `precheck`, and `gl_test` green on every push. A change
-   that touches timing constants must update the firmware, its test, and the
-   documentation together.
-2. If `gds` fails on timing or density, fix the RTL/config and rerun; never
-   lower the declared clock alone.
-3. Pages is enabled with the `workflow` build type, so the layout `viewer` job
-   deploys to `https://toshalkumbhar8979-design.github.io/Proteus/`. If that job
-   ever reports HTTP 404 from the Pages API, check Settings → Pages first; it is
-   configuration, not a design failure.
-4. Record the final passing run URL in the README and the competition write-up.
-5. Submit the repository link through the official form.
+The [verified 8×4 layout](../hardened/closed/manifest.json) passed
+[Tiny Tapeout packaging, precheck and gate-level simulation](https://github.com/toshalkumbhar8979-design/Proteus/actions/runs/52158766920).
+The [full build history](https://github.com/toshalkumbhar8979-design/Proteus/actions/workflows/gds.yaml)
+tracks the independent rebuild from RTL. See the [clock audit and timing report](verification.md#4-hardened-build)
+and the [replay demonstration](replay.md).
 
-## Bottom line
-
-**Submission is pending.** The expanded design needs a passing Tiny Tapeout
-GDS and precheck on the submitted revision. Retain the full gate-level suite.
-The [official FAQ](https://blog.janestreet.com/protocol-emulator-asic-competition/)
-allows local Tiny Tapeout hardening and the custom GDS action if the hosted
-job times out. Submit the public repository by January 18, 2027 at 11:59 pm AoE.
-
-The two engineering items that were on this list are done:
-
-- **JTAG master.** `programs/jtag_idcode.s` resets a TAP, walks it to Shift-DR
-  with the existing pin instructions, clocks out 32 bits, and checks a default
-  IDCODE. `test_jtag_idcode` models the TAP, asserts the state path, the
-  31 shift clocks, and the `0xC3` success marker.
-- **Return-stack property.** `scripts/formal.sh` now proves the sixth
-  invariant: after a CALL, the slot below the new `sp` holds `PC+1`; after a
-  RET, the PC equals the slot the pointer popped. With the 8-bit PC and
-  16-entry stack the comparison is the whole byte, not a truncated 7-bit value.
+Submit [the public repository](https://github.com/toshalkumbhar8979-design/Proteus)
+through the emailed form by January 18, 2027 at 11:59 pm AoE. The
+[official FAQ](https://blog.janestreet.com/protocol-emulator-asic-competition/)
+allows local hardening and Tiny Tapeout's custom GDS action with a passing precheck.
+The entrant handles contact details, team information and submission.
 
 ## Claims to keep honest
 

@@ -215,7 +215,7 @@ reset clears both arrays. Keep CS high for two clocks after reset release.
 | [`spi_target_mode3.s`](programs/spi_target_mode3.s) | SPI target, mode 3: CPOL=1, sample on the rising edge |
 | [`i2c_master.s`](programs/i2c_master.s) | START/STOP, address `0x28`, write `0x42`, ACK, ~100 kHz |
 | [`i2c_master_400k.s`](programs/i2c_master_400k.s) | Same exchange at ~400 kHz; SCL period is measured by the test |
-| [`i2c_target.s`](programs/i2c_target.s) | Target role, address `0x50`, open-drain ACK |
+| [`i2c_target.s`](programs/i2c_target.s) | Target role, address `0x28` (write byte `0x50`), open-drain ACK |
 | [`ps2_device.s`](programs/ps2_device.s) | PS/2 device transmit: 11-bit frame, odd parity, open-drain clock/data |
 | [`ps2_receive.s`](programs/ps2_receive.s) | PS/2 device receive: host clock on `ui_in[0]`, data on `ui_in[1]`, 11-bit frame |
 | [`jtag_idcode.s`](programs/jtag_idcode.s) | JTAG master: resets a TAP, walks to Shift-DR, clocks 32 bits, checks a default IDCODE |
@@ -322,9 +322,9 @@ measurements are available. The 256-word program store fits all 22 examples
 individually. The chip runs one firmware image at a time and has no SRAM
 macro, interrupt controller or data-memory readback command.
 
-**Submission is pending.** Check the [submission checklist](docs/submission-checklist.md)
-and the Actions results for the chosen revision before submitting. The
-[capture and replay demo](docs/replay.md) runs in Docker.
+[Tiny Tapeout GDS, precheck and gate-level tests](https://github.com/toshalkumbhar8979-design/Proteus/actions/runs/52158766920)
+passed for the archived banked layout. The [submission checklist](docs/submission-checklist.md)
+links to the design evidence. The [capture and replay demo](docs/replay.md) runs in Docker.
 
 ## Competition context
 

@@ -51,13 +51,13 @@ TOTAL SIM TIME=6,916,090 ns
 | `test_spi_other_modes` | Reload CPOL=0 and CPOL=1 images, sample on the CPHA edge | Modes 1–3: `0xA5` recovered on the falling/rising sampling edges |
 | `test_spi_target` | Drive `ui_in` as an SPI controller, shift `0xA5` | Target-role sampling and receive path, mode 0 |
 | `test_spi_target_modes` | Reload the mode 1–3 images; drive each with its idle SCK level and sampling edge | CPOL selects the idle level and CPHA the sampled edge; all four modes return `0xA5` |
-| `test_i2c_master` | Run `i2c_master.s` against a cocotb target model | START, address `0x50`, data `0x42`, ACK sampling, STOP |
+| `test_i2c_master` | Run `i2c_master.s` against a cocotb target model | START, write byte `0x50` for address `0x28`, data `0x42`, ACK sampling, STOP |
 | `test_i2c_master_400k` | Run `i2c_master_400k.s`, measure SCL rising-to-rising periods | Same exchange at ~400 kHz; every measured bit period is 80–84 clocks (381–400 kHz at 32 MHz) |
 | `test_ps2_device` | Run `ps2_device.s`, decode DATA on CLK falling edges | Start, eight LSB-first data bits, odd parity, stop; data `0x5A` |
 | `test_ps2_receive` | Drive a host frame on `ui_in[0]`/`ui_in[1]` with loader CS held high | `ps2_receive.s` shifts eight LSB-first bits and publishes `0x5A` |
 | `test_jtag_idcode` | Run `jtag_idcode.s` against a modelled 1149.1 TAP | Test-Logic-Reset, 32 TCK, path to Shift-DR, TDO sampled LSB-first, `0x1A5A5A5D` compared in firmware; a match writes `0xC3` |
-| `test_i2c_target` | Run `i2c_target.s` against a cocotb controller model | Address match, ACK, received byte `0x42`, open-drain bus behaviour |
-| `test_i2c_target_400k` | Same target, 80-clock SCL periods | Address/data ACKs and `0x42` at 400 kHz timing |
+| `test_i2c_target` | Run `i2c_target.s` with the original stress waveform and a 100 kHz exchange | 18 measured SCL intervals of 320 clocks, ACKs and received byte `0x42` |
+| `test_i2c_target_400k` | Same target with the original stress waveform and a 400 kHz exchange | 18 measured SCL intervals of 80 clocks, address/data ACKs and `0x42` |
 | `test_capture` | Toggle pins with `CAP_EN=1`, drain with `CAP_POP` | Edge detection, timestamped entries, FIFO count/empty status, data ordering |
 | `test_capture_timestamp_span` | `capture_span.s` records two `ui[2]` edges 300 clocks apart and reports both 16-bit timestamps | The reported span is 300 ± 10 clocks, which eight bits could not hold: it proves the timestamp is the whole cycle counter and not its low byte |
 | `test_capture_overflow` | 34 pin changes into the 32-entry FIFO | Full flag set, count saturates at 32, extra events dropped |
