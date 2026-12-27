@@ -53,7 +53,9 @@ and replay at their first events.
 The [full build](https://github.com/toshalkumbhar8979-design/Proteus/actions/workflows/gds.yaml) starts from RTL.
 It proves that the [banked program memory](physical/proteus_prog_ram.v) matches the
 original 256 × 16 array, then checks each flip-flop and clock-gate path against
-the output of clock-tree synthesis (CTS). [Build checks](docs/verification.md#32-mhz-build-checks)
+the output of clock-tree synthesis (CTS). The [three routing jobs](physical/routes/)
+run concurrently. Each intermediate database must match the one rebuilt
+from the current RTL before the new GDS can be packaged. [Build checks](docs/verification.md#32-mhz-build-checks)
 
 The [fallback](https://github.com/toshalkumbhar8979-design/Proteus/actions/workflows/verified-gds.yaml) checks the source
 and layout hashes before packaging the [locally verified GDS](hardened/).

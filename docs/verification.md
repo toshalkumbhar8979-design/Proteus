@@ -222,6 +222,19 @@ antenna repair rounds. The build checks all three extracted corners for
 setup, hold, slew, fanout and capacitance. It requires hold slack above the
 archived 56.48 ps as well as clean routing, antenna, DRC and LVS results.
 
+### Routing time on GitHub Actions
+
+[Run 52005655153](https://github.com/toshalkumbhar8979-design/Proteus/actions/runs/52005655153)
+reached six hours during the final route. The first two detailed routes
+took 154 min 50 s and 100 min 40 s. The [concurrent workflow](../physical/routes/)
+keeps both detailed measurements, both extractions, the final route and
+all signoff checks. Each job runs the same RTL-to-global-routing sequence.
+The two intermediate inputs are checked against fresh outputs from the
+same workflow before packaging. Clock-path audits for the intermediate
+stages are in the corresponding GDS logs. Only the independent
+[verified layout workflow](../.github/workflows/verified-gds.yaml)
+packages an archived layout.
+
 ### Banked 8×4 layout
 
 [Manifest](../hardened/closed/manifest.json) · [Clock paths](../hardened/closed/reports/clock-paths.json) · [Timing](../hardened/closed/reports/timing.rpt) · [Layout checks](../hardened/closed/reports/)

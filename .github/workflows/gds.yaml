@@ -10,7 +10,77 @@ on:
         default: false
 
 jobs:
+  route:
+    if: ${{ !inputs.upstream }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [initial, protected, routing]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Check out the CMOS5L process
+        uses: actions/checkout@v6
+        with:
+          repository: IHP-GmbH/IHP-Open-PDK
+          ref: 2bbec755dc67ca3db0261c3d6163e15735d66710
+          path: build/pdk
+          sparse-checkout: |
+            ihp-sg13cmos5l
+            ihp-sg13g2
+      - name: Check out the Tiny Tapeout template
+        uses: actions/checkout@v6
+        with:
+          repository: TinyTapeout/tt-support-tools
+          ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
+          path: build/template
+          sparse-checkout: tech/ihp-sg13cmos5l/def
+      - name: Build from RTL and verify the ${{ matrix.stage }} route
+        env:
+          STAGE: ${{ matrix.stage }}
+        run: |
+          # Limit console volume only. Preserve the complete tool output as an artifact.
+          set -eo pipefail
+          mkdir -p tt
+          docker run --rm --network none -v "$PWD:/work" -w /work \
+            -v "$PWD/build/template:/work/tt:ro" -v "$PWD/build/pdk:/pdk:ro" \
+            ghcr.io/librelane/librelane:3.1.0rc1 python3 -u scripts/parallel.py "$STAGE" 2>&1 \
+            | tee build/hardening.log \
+            | grep --line-buffered -E 'Running .*(OpenROAD|Magic|Netgen|Checker|Odb|Yosys)|[Ee]rror|WARNING|Completing .*%|Number of violations|[Aa]ntenna|[Ss]lack|[Ff]low complete|[Tt]raceback|[Ee]xception|Equivalence successfully proven|Clock audit|Placement audit|Global routing runtime|Verified .* input'
+      - name: Preserve full build outputs and reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: GDS_logs_${{ matrix.stage }}
+          compression-level: 1
+          path: |
+            build/hardening.log
+            src/
+            physical/
+      - name: Collect the freshly routed design and signoff statistics
+        if: matrix.stage == 'routing'
+        run: |
+          mkdir -p fresh/tt_submission/stats
+          cp src/runs/signoff/final/{gds/tt_um_proteus.gds,lef/tt_um_proteus.lef,nl/tt_um_proteus.nl.v} fresh/
+          cp src/runs/signoff/final/spef/*/*.spef src/runs/signoff/resolved.json fresh/tt_submission/
+          cp src/runs/placement/*-yosys-synthesis/reports/stat.rpt fresh/tt_submission/stats/synthesis-stats.txt
+          cp src/runs/signoff/final/metrics.{csv,json} fresh/tt_submission/stats/
+          cp src/runs/signoff/clock-paths.json fresh/tt_submission/stats/
+          cat src/runs/signoff/*-openroad-stapostpnr/summary.rpt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: matrix.stage == 'routing'
+        with:
+          name: fresh-route
+          path: fresh/
+          if-no-files-found: error
+
   gds:
+    # Both measured handoffs must match the parallel inputs before packaging.
+    needs: route
+    if: ${{ !cancelled() && (inputs.upstream || needs.route.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -23,63 +93,23 @@ jobs:
         with:
           pdk: ihp-sg13cmos5l
 
-      - name: Check out the CMOS5L process
+      - uses: actions/download-artifact@v8
         if: ${{ !inputs.upstream }}
-        uses: actions/checkout@v6
         with:
-          repository: IHP-GmbH/IHP-Open-PDK
-          ref: 2bbec755dc67ca3db0261c3d6163e15735d66710
-          path: build/pdk
-          sparse-checkout: |
-            ihp-sg13cmos5l
-            ihp-sg13g2
-      - name: Check out the Tiny Tapeout template
+          name: fresh-route
+          path: fresh
+      - name: Restore the signoff reports
         if: ${{ !inputs.upstream }}
-        uses: actions/checkout@v6
-        with:
-          repository: TinyTapeout/tt-support-tools
-          ref: a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd
-          path: build/template
-          sparse-checkout: tech/ihp-sg13cmos5l/def
-      - name: Prove the banked RAM and build from RTL through extraction, timing, DRC and LVS
-        if: ${{ !inputs.upstream }}
-        run: |
-          # Limit console volume only. Preserve the complete tool output as an artifact.
-          set -eo pipefail
-          mkdir -p tt
-          docker run --rm --network none -v "$PWD:/work" -w /work \
-            -v "$PWD/build/template:/work/tt:ro" -v "$PWD/build/pdk:/pdk:ro" \
-            ghcr.io/librelane/librelane:3.1.0rc1 python3 -u scripts/closure.py 2>&1 \
-            | tee build/hardening.log \
-            | grep --line-buffered -E 'Running .*(OpenROAD|Magic|Netgen|Checker|Odb|Yosys)|[Ee]rror|WARNING|Completing .*%|Number of violations|[Aa]ntenna|[Ss]lack|[Ff]low complete|[Tt]raceback|[Ee]xception|Equivalence successfully proven|Clock audit|Placement audit|Global routing runtime'
-      - name: Preserve full build outputs and reports
-        if: ${{ always() && !inputs.upstream }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: GDS_logs
-          compression-level: 1
-          path: |
-            build/hardening.log
-            src/
-            physical/
-      - name: Include parasitics and full build statistics
-        if: ${{ !inputs.upstream }}
-        run: |
-          mkdir -p tt_submission/stats
-          cp src/runs/signoff/final/spef/*/*.spef src/runs/signoff/resolved.json tt_submission/
-          cp src/runs/placement/*-yosys-synthesis/reports/stat.rpt tt_submission/stats/synthesis-stats.txt
-          cp src/runs/signoff/final/metrics.{csv,json} tt_submission/stats/
-          cp src/runs/signoff/clock-paths.json tt_submission/stats/
-          cat src/runs/signoff/*-openroad-stapostpnr/summary.rpt >> "$GITHUB_STEP_SUMMARY"
+        run: cp -r fresh/tt_submission .
       - name: Package the freshly built GDS
         if: ${{ !inputs.upstream }}
         uses: TinyTapeout/tt-gds-action/custom_gds@ttihp27a
         with:
           pdk: ihp-sg13cmos5l
           top_module: tt_um_proteus
-          gds_path: src/runs/signoff/final/gds/tt_um_proteus.gds
-          lef_path: src/runs/signoff/final/lef/tt_um_proteus.lef
-          verilog_path: src/runs/signoff/final/nl/tt_um_proteus.nl.v
+          gds_path: fresh/tt_um_proteus.gds
+          lef_path: fresh/tt_um_proteus.lef
+          verilog_path: fresh/tt_um_proteus.nl.v
 
   precheck:
     needs: gds

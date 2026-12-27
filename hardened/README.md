@@ -23,8 +23,9 @@ compares the submitted files with the archive before gate-level simulation.
 ## Rebuild from RTL
 
 The [full workflow](../.github/workflows/gds.yaml) also runs on every push.
-It starts with a clean checkout. See its pinned IHP and Tiny Tapeout
-revisions. To reproduce it, mount the IHP repository as `/pdk` and the
+It uses [three concurrent routing jobs](../physical/routes/) and requires
+the intermediate layouts to match exactly. To run the same stages in
+sequence without stored route inputs, mount the IHP repository as `/pdk` and the
 Tiny Tapeout support tools as `/work/tt` in a fresh working copy.
 
 ```sh
